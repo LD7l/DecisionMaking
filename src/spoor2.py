@@ -1,24 +1,35 @@
 """
-VNS voor het verbeteren van cyclische 4-wekenroosters, voor alle afdelingen
-samen, met uitlenen tussen afdelingen en daarna aanwerven/ontslaan.
+Spoor 2: VNS voor het verbeteren van het cyclische rooster uit spoor 1,
+voor alle afdelingen samen, daarna aanwerven en ontslaan.
 
 Voorstelling (één grote matrix voor alle verpleegkundigen):
     x[i][d] = dienst van verpleegkundige i op dag d
               0 = E (06-15u), 1 = L (15-24u), 2 = N (21-06u), 3 = F (vrij)
-    a[i][d] = afdeling waar die dienst gewerkt wordt (thuisafdeling, tenzij uitgeleend)
+    a[i][d] = afdeling waar die dienst gewerkt wordt (thuisafdeling, tenzij elders)
 Dag 0 is een maandag; week w bestaat uit de dagen 7w .. 7w+6.
 
-Volgorde van voorkeur bij tekorten en overschotten:
-    1. uitlenen naar een andere afdeling (in de VNS, kleine strafkost w_float)
-    2. pas wat daarna nog overblijft: aanwerven of ontslaan (hire_fire)
+Belangrijkste regels:
+- Type 1 en type 2 vervangen elkaar NIET: vraag, tekort en overschot
+  worden per type apart berekend.
+- Tussen twee diensten moet minstens min_rest (11) uur rust zitten. De verboden
+  opeenvolgingen worden uit de starturen en de duur van de diensten berekend.
+- Cycliciteit wordt per verpleegkundige (per rij) gemeten: het aandeel dagen
+  waarop de dienst gelijk is aan het cyclische rooster van spoor 1.
+- Floats: schakelaar FLOATING. Een float nurse is een verpleegkundige die
+  minstens twee keer van afdeling verandert (bv. A -> B -> A). Wie één keer
+  verandert en daar blijft (een overplaatsing), is geen float nurse.
+    FLOATING = True : iedereen mag zo vaak van afdeling veranderen als nodig.
+    FLOATING = False: hoogstens één verandering per verpleegkundige (overplaatsing),
+                      of geen enkele als ALLOW_TRANSFER = False.
 
-Cycliciteit: een cel wijkt af als de DIENST verschilt van het cyclische rooster.
-Uitlenen verandert het uur niet en telt dus niet als afwijking (aparte KPI).
-
-Niveaus (welke soorten stappen toegelaten zijn), zie LEVELS onderaan.
+Zeven soorten wijzigingen (buurten), in deze volgorde in de VND:
+    SWAP_WORK, CHANGE_WORK, MOVE_OFF, SWAP, CHANGE, WEEKEND, DP
 """
 
+import math
+import os
 import random
+import re
 import time
 from dataclasses import dataclass, replace
 
@@ -26,25 +37,41 @@ E, L, N, F = range(4)
 WORK = (E, L, N)
 NAMES = "ELNF"
 NS = len(NAMES)
+DEPT_NAMES = "ABCD"
 
-# Soorten stappen
-FLOAT = "float"            # werkdienst naar een andere afdeling, zelfde uur
-SWAP_WORK = "swap_work"    # twee personen (zelfde afdeling) ruilen werkdiensten op één dag
-CHANGE_WORK = "change_work"  # werkdienst naar ander uur (E/L/N), vrije dagen blijven
-MOVE_OFF = "move_off"      # binnen één week een werkdag en een vrije dag van plaats wisselen
-SWAP = "swap"              # ruil op één dag, ook met vrije dagen
-CHANGE = "change"          # één cel vrij wijzigen (ook werk <-> vrij)
-WEEKEND = "weekend"        # twee personen ruilen hun weekend
-DP = "dp"                  # één persoon volledig herplannen (horizontale fase)
+# Soorten wijzigingen (buurten)
+SWAP_WORK = "swap_work"      # twee collega's (zelfde thuisafdeling) ruilen werkdiensten op één dag
+CHANGE_WORK = "change_work"  # werkdienst naar ander uur (E/L/N); vrije dagen blijven vrij
+MOVE_OFF = "move_off"        # binnen één week een werkdag en een vrije dag van plaats wisselen
+SWAP = "swap"                # ruil op één dag, ook met vrije dagen
+CHANGE = "change"            # één cel vrij wijzigen (ook werk <-> vrij)
+WEEKEND = "weekend"          # twee collega's ruilen hun weekend
+DP = "dp"                    # één verpleegkundige volledig herplannen (horizontale fase)
 
-LEVELS = {
-    0: [],
-    1: [FLOAT],
-    2: [FLOAT, SWAP_WORK],
-    3: [FLOAT, SWAP_WORK, CHANGE_WORK],
-    4: [FLOAT, SWAP_WORK, CHANGE_WORK, MOVE_OFF],
-    5: [FLOAT, SWAP_WORK, CHANGE_WORK, MOVE_OFF, SWAP, CHANGE, WEEKEND, DP],
+NEIGHBOURHOODS = [SWAP_WORK, CHANGE_WORK, MOVE_OFF, SWAP, CHANGE, WEEKEND, DP]
+
+# ---------------------------------------------------------------------------
+# Gegevens uit de case (Case D, 3 x 9u, na buffer van 25%)
+# Controleer deze waarden met Shift_system_dpt_X.txt van spoor 1.
+# ---------------------------------------------------------------------------
+SHIFT_START = {E: 6, L: 15, N: 21}     # startuur van elke dienst
+SHIFT_LENGTH = {E: 9, L: 9, N: 9}      # duur in uren
+REQ = {                                # vereiste bezetting per dienst (E, L, N), elke dag gelijk
+    0: (13, 14, 9),                    # afdeling A
+    1: (9, 9, 5),                      # afdeling B
+    2: (7, 7, 4),                      # afdeling C
+    3: (12, 10, 8),                    # afdeling D
 }
+MIN_TYPE1 = 2                          # vereist aantal type 1 per dienst; de rest is type 2
+WAGE = {                               # loon per dienst (tabel 9.16): (week, weekend)
+    0: {E: (160, 216), L: (176, 237.6), N: (216, 291.6)},     # type 1
+    1: {E: (120, 162), L: (132, 178.2), N: (162, 218.7)},     # type 2
+}
+SHIFTS_FULL_TIME = 20                  # diensten in 4 weken voor een voltijdse (5-2)
+
+# Omzetting van spoor 1 naar deze code
+CODE_TO_SHIFT = {0: F, 1: E, 2: L, 3: N}   # spoor 1: 0 = vrij, 1..3 = dienst volgens startuur
+PREF_COLUMN = {E: 0, L: 2, N: 3, F: 4}     # voorkeuren: per dag 5 kolommen E, D, L, N, F
 
 
 # ---------------------------------------------------------------------------
@@ -52,53 +79,68 @@ LEVELS = {
 # ---------------------------------------------------------------------------
 @dataclass
 class Instance:
-    pref: list          # pref[i][d][s]     voorkeurskost (matrix 9.20), s = E, L, N, F
+    pref: list          # pref[i][d][s]     voorkeurskost, s = E, L, N, F
     typ: list           # typ[i]            0 = type 1, 1 = type 2
     dept: list          # dept[i]           thuisafdeling 0..K-1
-    demand: list        # demand[k][d][s][t] vereist aantal per afdeling, s in WORK
+    demand: list        # demand[k][d][s] = [vraag type 1, vraag type 2], s in WORK
     cyclic: list        # cyclic[i][d]      cyclisch rooster; None = geen cyclische lijn
-    target: list        # target[i]         gewenst aantal diensten in 4 weken
-    wage: list          # wage[i][d][s]     loonkost (tabel 9.16), 0 voor F
-    can_float: list = None  # can_float[i]  verzameling afdelingen waar i mag werken
-    fixed: list = None      # fixed[i][d]   True = cel ligt vast (bovenop verlof)
+    target: list        # target[i]         gewenst aantal diensten in de periode
+    wage: list          # wage[i][d][s]     loonkost, 0 voor F
+    ids: list = None        # naam van elke verpleegkundige
+    employment: list = None # tewerkstellingsgraad
+    can_work: list = None   # can_work[i]   afdelingen waar i mag werken
+    fixed: list = None      # fixed[i][d]   True = cel ligt vast
     prev_last: list = None  # dienst op de dag vóór de planningsperiode
     prev_run: list = None   # aaneengesloten werkdagen op het einde van de vorige periode
 
     # harde regels
     max_work_week: int = 6
-    max_consecutive: int = 6                 # max_cons_wrk
-    min_consecutive: int = 2                 # min_cons_wrk: geen losse werkdagen
-    # verboden opeenvolgingen (gisteren, vandaag): N->E 0u rust, N->L 9u, L->E 6u
-    forbidden_pairs: frozenset = frozenset({(N, E), (N, L), (L, E)})
-    type1_covers_type2: bool = True
+    max_consecutive: int = 6
+    min_consecutive: int = 2
+    min_rest: float = 11                     # minimum rust tussen twee diensten (uren)
+    shift_start: dict = None
+    shift_length: dict = None
     leave_threshold: float = 100             # voorkeur >= dit = verboden dienst (verlof)
 
-    # gewichten (tabel 9.18; w_over, w_float en w_dev zelf te kiezen)
+    # gewichten van de doelfunctie
     w_pref: float = 1.0
     w_short: float = 100.0
     w_over: float = 10.0
     w_fair: float = 5.0
-    w_float: float = 3.0    # per uitgeleende dienst; klein, zodat uitlenen een tekort altijd verslaat
+    w_away: float = 3.0     # per dienst buiten de thuisafdeling
     w_wage: float = 0.0
-    w_dev: float = 0.0
+    w_dev: float = 0.0      # per cel die afwijkt van het cyclische rooster (0 = alleen meten)
 
     def __post_init__(self):
         self.n = len(self.pref)
         self.days = len(self.pref[0])
         self.weeks = self.days // 7
         self.K = len(self.demand)
-        if self.can_float is None:
-            self.can_float = [set(range(self.K)) for _ in range(self.n)]
-        for i in range(self.n):
-            self.can_float[i] = set(self.can_float[i]) | {self.dept[i]}
+        if self.ids is None:
+            self.ids = [str(i) for i in range(self.n)]
+        if self.employment is None:
+            self.employment = [1.0] * self.n
+        if self.can_work is None:
+            self.can_work = [set(range(self.K)) for _ in range(self.n)]
+        self.can_work = [set(c) | {self.dept[i]} for i, c in enumerate(self.can_work)]
         if self.fixed is None:
             self.fixed = [[False] * self.days for _ in range(self.n)]
         if self.prev_last is None:
             self.prev_last = [F] * self.n
         if self.prev_run is None:
             self.prev_run = [0] * self.n
+        if self.shift_start is None:
+            self.shift_start = dict(SHIFT_START)
+        if self.shift_length is None:
+            self.shift_length = dict(SHIFT_LENGTH)
+        # verboden opeenvolgingen (gisteren, vandaag): minder dan min_rest uur rust
+        self.forbidden_pairs = frozenset(
+            (s1, s2) for s1 in WORK for s2 in WORK
+            if 24 + self.shift_start[s2] - (self.shift_start[s1] + self.shift_length[s1])
+            < self.min_rest)
         self.banned = [[{s for s in WORK if self.pref[i][d][s] >= self.leave_threshold}
                         for d in range(self.days)] for i in range(self.n)]
+        self.fixed = [row[:] for row in self.fixed]
         for i in range(self.n):
             for d in range(self.days):
                 if len(self.banned[i][d]) == len(WORK):
@@ -109,7 +151,9 @@ class Instance:
 # Harde regels controleren en het startrooster herstellen
 # ---------------------------------------------------------------------------
 def check_roster(inst, x):
-    """Lijst van overtredingen: (verpleegkundige, [dagen], uitleg). Leeg = in orde."""
+    """Lijst van overtredingen: (verpleegkundige, [dagen], uitleg). Leeg = in orde.
+    Een te korte reeks die volledig in de vorige periode ligt, wordt niet gemeld:
+    die kan in deze periode niet meer veranderd worden."""
     errors = []
     for i in range(inst.n):
         run, start = inst.prev_run[i], 0
@@ -127,7 +171,7 @@ def check_roster(inst, x):
                 if run > inst.max_consecutive:
                     errors.append((i, [d], f"{run} werkdagen na elkaar"))
             else:
-                if 0 < run < inst.min_consecutive:
+                if 0 < run < inst.min_consecutive and d > 0:
                     errors.append((i, list(range(start, d)), f"reeks van {run} werkdag(en)"))
                 run = 0
         for w in range(inst.weeks):
@@ -146,30 +190,50 @@ def prepare_start(inst, x, verbose=False):
             return x
         if verbose:
             print(f"herstel: {len(errors)} overtredingen, bv. {errors[0]}")
+        changed = False
         for i, days, _ in errors:
             for d in days:
-                x[i][d] = F
+                if x[i][d] != F:
+                    x[i][d] = F
+                    changed = True
+        if not changed:
+            raise ValueError(f"startrooster kan niet hersteld worden: {errors[:3]}")
+
+
+def random_order(n):
+    """Alle getallen 0..n-1 in een willekeurige volgorde, zonder een lijst te maken."""
+    if n <= 0:
+        return
+    start = random.randrange(n)
+    stride = random.randrange(1, n) if n > 1 else 1
+    while math.gcd(stride, n) != 1:
+        stride = random.randrange(1, n)
+    for t in range(n):
+        yield (start + t * stride) % n
 
 
 # ---------------------------------------------------------------------------
 # Rooster met tellers (delta-evaluatie)
 # ---------------------------------------------------------------------------
 class Roster:
-    def __init__(self, inst, x, a=None, budget=None, kinds=None, floating=True):
+    def __init__(self, inst, x, a=None, floating=True, allow_transfer=True, kinds=None):
         self.I = inst
         self.x = [row[:] for row in x]
         self.a = ([row[:] for row in a] if a is not None
                   else [[inst.dept[i]] * inst.days for i in range(inst.n)])
-        ref = sum(c is not None for row in inst.cyclic for c in row)
-        self.budget = ref if budget is None else budget
-        self.kinds = list(LEVELS[5] if kinds is None else kinds)
         self.floating = floating
-        if not floating and FLOAT in self.kinds:
-            self.kinds.remove(FLOAT)
+        self.allow_transfer = allow_transfer
+        # hoeveel keer mag iemand van afdeling veranderen? None = onbeperkt
+        self.max_changes = None if floating else (1 if allow_transfer else 0)
+        self.kinds = list(NEIGHBOURHOODS if kinds is None else kinds)
+        self._pairs = [(i, j) for i in range(inst.n) for j in range(i + 1, inst.n)
+                       if inst.dept[i] == inst.dept[j]]
         self._rebuild()
 
     def depts_for(self, i):
-        return self.I.can_float[i] if self.floating else {self.I.dept[i]}
+        if self.max_changes == 0:
+            return {self.I.dept[i]}
+        return self.I.can_work[i]
 
     # --- alles één keer volledig uitrekenen --------------------------------
     def _rebuild(self):
@@ -177,21 +241,24 @@ class Roster:
         self.cnt = [[[[0, 0] for _ in WORK] for _ in range(I.days)] for _ in range(I.K)]
         self.work = [0] * I.n
         self.wk = [[0] * I.weeks for _ in range(I.n)]
+        self.dev_row = [0] * I.n
         self.pref_tot = self.wage_tot = 0.0
-        self.dev = self.floats = 0
+        self.away = 0
         for i in range(I.n):
             for d in range(I.days):
-                s, k = x[i][d], self.a[i][d]
+                s = x[i][d]
                 if s == F:
-                    self.a[i][d] = k = I.dept[i]
+                    self.a[i][d] = I.dept[i]
+                k = self.a[i][d]
                 self.pref_tot += I.pref[i][d][s]
                 self.wage_tot += I.wage[i][d][s]
-                self.dev += self._is_dev(i, d, s)
+                self.dev_row[i] += self._is_dev(i, d, s)
                 if s != F:
                     self.cnt[k][d][s][I.typ[i]] += 1
                     self.work[i] += 1
                     self.wk[i][d // 7] += 1
-                    self.floats += k != I.dept[i]
+                    self.away += k != I.dept[i]
+        self.dev = sum(self.dev_row)
         self.staff_tot = sum(self._cell(k, d, s) for k in range(I.K)
                              for d in range(I.days) for s in WORK)
         self.fair_tot = sum(abs(self.work[i] - I.target[i]) for i in range(I.n))
@@ -200,26 +267,22 @@ class Roster:
         cyc = self.I.cyclic[i][d]
         return cyc is not None and s != cyc
 
-    # --- tekort en overschot per afdeling, dag en dienst ---------------------
-    def _short_over_types(self, k, d, s):
-        """(tekort type 1, tekort type 2, overschot)"""
+    # --- tekort en overschot per afdeling, dag, dienst en type ---------------
+    def _short_over(self, k, d, s):
+        """(tekort type 1, tekort type 2, overschot type 1, overschot type 2).
+        De types vervangen elkaar niet."""
         c1, c2 = self.cnt[k][d][s]
         d1, d2 = self.I.demand[k][d][s]
-        if self.I.type1_covers_type2:
-            extra1 = max(0, c1 - d1)
-            need2 = max(0, d2 - c2)
-            use = min(extra1, need2)
-            return max(0, d1 - c1), need2 - use, extra1 - use + max(0, c2 - d2)
-        return max(0, d1 - c1), max(0, d2 - c2), max(0, c1 - d1) + max(0, c2 - d2)
+        return max(0, d1 - c1), max(0, d2 - c2), max(0, c1 - d1), max(0, c2 - d2)
 
     def _cell(self, k, d, s):
-        s1, s2, over = self._short_over_types(k, d, s)
-        return self.I.w_short * (s1 + s2) + self.I.w_over * over
+        s1, s2, o1, o2 = self._short_over(k, d, s)
+        return self.I.w_short * (s1 + s2) + self.I.w_over * (o1 + o2)
 
     def objective(self):
         I = self.I
         return (I.w_pref * self.pref_tot + self.staff_tot + I.w_fair * self.fair_tot
-                + I.w_float * self.floats + I.w_wage * self.wage_tot + I.w_dev * self.dev)
+                + I.w_away * self.away + I.w_wage * self.wage_tot + I.w_dev * self.dev)
 
     # --- één cel wijzigen (dienst s, afdeling k) en tellers bijwerken --------
     def _set(self, i, d, s, k):
@@ -232,7 +295,9 @@ class Roster:
         t, home = I.typ[i], I.dept[i]
         self.pref_tot += I.pref[i][d][s] - I.pref[i][d][old]
         self.wage_tot += I.wage[i][d][s] - I.wage[i][d][old]
-        self.dev += self._is_dev(i, d, s) - self._is_dev(i, d, old)
+        delta_dev = self._is_dev(i, d, s) - self._is_dev(i, d, old)
+        self.dev_row[i] += delta_dev
+        self.dev += delta_dev
         self.fair_tot -= abs(self.work[i] - I.target[i])
         if old != F:
             self.staff_tot -= self._cell(ok_, d, old)
@@ -240,16 +305,29 @@ class Roster:
             self.staff_tot += self._cell(ok_, d, old)
             self.work[i] -= 1
             self.wk[i][d // 7] -= 1
-            self.floats -= ok_ != home
+            self.away -= ok_ != home
         if s != F:
             self.staff_tot -= self._cell(k, d, s)
             self.cnt[k][d][s][t] += 1
             self.staff_tot += self._cell(k, d, s)
             self.work[i] += 1
             self.wk[i][d // 7] += 1
-            self.floats += k != home
+            self.away += k != home
         self.fair_tot += abs(self.work[i] - I.target[i])
         self.x[i][d], self.a[i][d] = s, k
+
+    # --- afdelingswissels van één verpleegkundige -----------------------------
+    def dept_changes(self, i):
+        """Aantal keer dat i van afdeling verandert, te beginnen bij de thuisafdeling."""
+        cur, changes = self.I.dept[i], 0
+        for d in range(self.I.days):
+            if self.x[i][d] != F and self.a[i][d] != cur:
+                changes += 1
+                cur = self.a[i][d]
+        return changes
+
+    def _changes_ok(self, i):
+        return self.max_changes is None or self.dept_changes(i) <= self.max_changes
 
     # --- harde regels rond één cel controleren ------------------------------
     def _ok(self, i, d):
@@ -285,7 +363,7 @@ class Roster:
             return False
         return hi == I.days - 1 or length >= I.min_consecutive
 
-    # --- een stap proberen ---------------------------------------------------
+    # --- een wijziging proberen ----------------------------------------------
     def try_move(self, changes, accept=lambda delta: delta < -1e-9):
         """changes = lijst van (i, d, dienst, afdeling). True = aanvaard."""
         if any(self.I.fixed[i][d] for i, d, _, _ in changes):
@@ -294,9 +372,10 @@ class Roster:
         undo = [(i, d, self.x[i][d], self.a[i][d]) for i, d, _, _ in changes]
         for i, d, s, k in changes:
             self._set(i, d, s, k)
-        feasible = (self.dev <= self.budget
-                    and all(self._ok(i, d) for i, d, _, _ in changes))
-        if feasible and accept(self.objective() - before):
+        # eerst de (goedkope) score, pas daarna de harde regels
+        if (accept(self.objective() - before)
+                and all(self._ok(i, d) for i, d, _, _ in changes)
+                and all(self._changes_ok(i) for i in {c[0] for c in changes})):
             return True
         for i, d, s, k in reversed(undo):
             self._set(i, d, s, k)
@@ -307,94 +386,122 @@ class Roster:
                    for i, d, s, k in changes)
 
     # ---------------------------------------------------------------------
-    # Stappen per soort: alle kandidaten (voor VND) en één willekeurige (schudden)
+    # Buurten: elke wijziging heeft een nummer. De wijziging zelf wordt telkens
+    # uit het HUIDIGE rooster afgeleid, dus de buurlijst is altijd vers.
     # ---------------------------------------------------------------------
-    def _groups(self):
-        g = {}
-        for i in range(self.I.n):
-            g.setdefault(self.I.dept[i], []).append(i)
-        return list(g.values())
+    def _size(self, kind):
+        I, P = self.I, len(self._pairs)
+        return {SWAP_WORK: I.days * P, SWAP: I.days * P,
+                CHANGE_WORK: I.n * I.days * 3,
+                MOVE_OFF: I.n * I.weeks * 49,
+                CHANGE: I.n * I.days * NS * I.K,
+                WEEKEND: I.weeks * P}[kind]
 
-    def candidates(self, kind):
+    def _move(self, kind, idx):
+        """Wijziging nummer idx van deze soort, op het huidige rooster (of None)."""
         I, x, a = self.I, self.x, self.a
-        out = []
-        if kind == FLOAT:
-            for i in range(I.n):
-                for d in range(I.days):
-                    if x[i][d] != F:
-                        out += [[(i, d, x[i][d], k)] for k in self.depts_for(i)
-                                if k != a[i][d]]
-        elif kind in (SWAP_WORK, SWAP):
-            for grp in self._groups():
-                for d in range(I.days):
-                    for p in range(len(grp)):
-                        for q in range(p + 1, len(grp)):
-                            i, j = grp[p], grp[q]
-                            if kind == SWAP_WORK and (x[i][d] == F or x[j][d] == F):
-                                continue
-                            if (x[i][d], a[i][d]) != (x[j][d], a[j][d]):
-                                out.append([(i, d, x[j][d], a[j][d]),
-                                            (j, d, x[i][d], a[i][d])])
-        elif kind == CHANGE_WORK:
-            for i in range(I.n):
-                for d in range(I.days):
-                    if x[i][d] != F:
-                        out += [[(i, d, s, a[i][d])] for s in WORK if s != x[i][d]]
-        elif kind == MOVE_OFF:
-            for i in range(I.n):
-                for w in range(I.weeks):
-                    wd = range(7 * w, 7 * w + 7)
-                    for d1 in wd:
-                        if x[i][d1] == F:
-                            continue
-                        for d2 in wd:
-                            if x[i][d2] == F:
-                                out.append([(i, d1, F, I.dept[i]),
-                                            (i, d2, x[i][d1], a[i][d1])])
-        elif kind == CHANGE:
-            for i in range(I.n):
-                for d in range(I.days):
-                    for s in range(NS):
-                        if s == F:
-                            if x[i][d] != F:
-                                out.append([(i, d, F, I.dept[i])])
-                        elif x[i][d] != F:
-                            if s != x[i][d]:
-                                out.append([(i, d, s, a[i][d])])
-                        else:   # van vrij naar werk: in de eigen of een andere afdeling
-                            out += [[(i, d, s, k)] for k in self.depts_for(i)]
-        elif kind == WEEKEND:
-            for grp in self._groups():
-                for w in range(I.weeks):
-                    sa, su = 7 * w + 5, 7 * w + 6
-                    for p in range(len(grp)):
-                        for q in range(p + 1, len(grp)):
-                            i, j = grp[p], grp[q]
-                            if ((x[i][sa], x[i][su]) != (x[j][sa], x[j][su])
-                                    or (a[i][sa], a[i][su]) != (a[j][sa], a[j][su])):
-                                out.append([(i, sa, x[j][sa], a[j][sa]),
-                                            (i, su, x[j][su], a[j][su]),
-                                            (j, sa, x[i][sa], a[i][sa]),
-                                            (j, su, x[i][su], a[i][su])])
-        return out
+        if kind in (SWAP_WORK, SWAP):
+            d, p = divmod(idx, len(self._pairs))
+            i, j = self._pairs[p]
+            if kind == SWAP_WORK and (x[i][d] == F or x[j][d] == F):
+                return None
+            if (x[i][d], a[i][d]) == (x[j][d], a[j][d]):
+                return None
+            return [(i, d, x[j][d], a[j][d]), (j, d, x[i][d], a[i][d])]
+        if kind == CHANGE_WORK:
+            rest, s = divmod(idx, 3)
+            i, d = divmod(rest, I.days)
+            if x[i][d] == F or x[i][d] == s:
+                return None
+            return [(i, d, s, a[i][d])]
+        if kind == MOVE_OFF:
+            rest, pair = divmod(idx, 49)
+            i, w = divmod(rest, I.weeks)
+            d1, d2 = 7 * w + pair // 7, 7 * w + pair % 7
+            if x[i][d1] == F or x[i][d2] != F:
+                return None
+            return [(i, d1, F, I.dept[i]), (i, d2, x[i][d1], a[i][d1])]
+        if kind == CHANGE:
+            rest, k = divmod(idx, I.K)
+            rest, s = divmod(rest, NS)
+            i, d = divmod(rest, I.days)
+            cur = x[i][d]
+            if s == cur:
+                return None
+            if s == F:                      # werk -> vrij
+                return [(i, d, F, I.dept[i])] if k == 0 else None
+            if cur != F:                    # ander uur, zelfde afdeling
+                return [(i, d, s, a[i][d])] if k == 0 else None
+            if k not in self.depts_for(i):  # vrij -> werk, in afdeling k
+                return None
+            return [(i, d, s, k)]
+        if kind == WEEKEND:
+            w, p = divmod(idx, len(self._pairs))
+            i, j = self._pairs[p]
+            sa, su = 7 * w + 5, 7 * w + 6
+            if ((x[i][sa], x[i][su]) == (x[j][sa], x[j][su])
+                    and (a[i][sa], a[i][su]) == (a[j][sa], a[j][su])):
+                return None
+            return [(i, sa, x[j][sa], a[j][sa]), (i, su, x[j][su], a[j][su]),
+                    (j, sa, x[i][sa], a[i][sa]), (j, su, x[i][su], a[i][su])]
+        return None
+
+    def _swap_delta(self, changes):
+        """Snelle schatting van een ruil tussen twee personen van HETZELFDE type:
+        de bezetting verandert dan niet, alleen voorkeur, billijkheid, afwijking en
+        diensten buiten de thuisafdeling. Geeft None bij verschillende types."""
+        I = self.I
+        i, j = changes[0][0], changes[-1][0]
+        if I.typ[i] != I.typ[j]:
+            return None
+        delta = 0.0
+        dwork = {i: 0, j: 0}
+        for p, d, s, k in changes:
+            old, ok_ = self.x[p][d], self.a[p][d]
+            home = I.dept[p]
+            delta += I.w_pref * (I.pref[p][d][s] - I.pref[p][d][old])
+            delta += I.w_wage * (I.wage[p][d][s] - I.wage[p][d][old])
+            delta += I.w_dev * (self._is_dev(p, d, s) - self._is_dev(p, d, old))
+            delta += I.w_away * ((s != F and k != home) - (old != F and ok_ != home))
+            dwork[p] += (s != F) - (old != F)
+        for p in (i, j):
+            delta += I.w_fair * (abs(self.work[p] + dwork[p] - I.target[p])
+                                 - abs(self.work[p] - I.target[p]))
+        return delta
+
+    def improve(self, kind):
+        """Zoek in deze buurt de eerste verbetering, in willekeurige volgorde.
+        Gevonden: uitvoeren en True teruggeven (de VND begint dan opnieuw bij de
+        eerste buurt, met een nieuwe buurlijst op basis van het nieuwe rooster)."""
+        if kind == DP:
+            return self.dp_step()
+        swaps = kind in (SWAP_WORK, SWAP, WEEKEND)
+        for idx in random_order(self._size(kind)):
+            ch = self._move(kind, idx)
+            if not ch or not self.changes_something(ch):
+                continue
+            if swaps:
+                delta = self._swap_delta(ch)
+                if delta is not None and delta >= -1e-9:
+                    continue                # zeker geen verbetering: niet uitproberen
+            if self.try_move(ch):
+                return True
+        return False
 
     def random_move(self, kind):
-        """Eén willekeurige stap van deze soort (kan ongeldig zijn; try_move beslist)."""
+        """Eén willekeurige wijziging van deze soort (kan ongeldig zijn)."""
         I, x, a = self.I, self.x, self.a
         i, d = random.randrange(I.n), random.randrange(I.days)
-        if kind == FLOAT:
-            if x[i][d] == F:
-                return None
-            return [(i, d, x[i][d], random.choice(list(self.depts_for(i))))]
         if kind in (SWAP_WORK, SWAP, WEEKEND):
             grp = [j for j in range(I.n) if I.dept[j] == I.dept[i] and j != i]
             if not grp:
                 return None
             j = random.choice(grp)
-            days = [d] if kind != WEEKEND else [7 * random.randrange(I.weeks) + 5,
-                                                7 * random.randrange(I.weeks) + 6]
             if kind == WEEKEND:
-                days = [days[0], days[0] + 1]
+                sa = 7 * random.randrange(I.weeks) + 5
+                days = [sa, sa + 1]
+            else:
+                days = [d]
             if kind == SWAP_WORK and (x[i][d] == F or x[j][d] == F):
                 return None
             ch = []
@@ -406,232 +513,277 @@ class Roster:
                 return None
             return [(i, d, random.choice(WORK), a[i][d])]
         if kind == MOVE_OFF:
-            w = d // 7
-            d2 = 7 * w + random.randrange(7)
+            d2 = 7 * (d // 7) + random.randrange(7)
             if x[i][d] == F or x[i][d2] != F:
                 return None
             return [(i, d, F, I.dept[i]), (i, d2, x[i][d], a[i][d])]
         if kind == CHANGE:
             s = random.randrange(NS)
-            k = a[i][d] if x[i][d] != F else random.choice(list(self.depts_for(i)))
+            k = a[i][d] if x[i][d] != F else random.choice(sorted(self.depts_for(i)))
             return [(i, d, s, k)]
         return None
 
-    def improve(self, kind):
-        """Eén volledige pas over een soort stap (first improvement)."""
-        if kind == DP:
-            return self.n_dp()
-        moves = self.candidates(kind)
-        random.shuffle(moves)
-        improved = False
-        for ch in moves:
-            if self.changes_something(ch) and self.try_move(ch):
-                improved = True
-        return improved
-
     # ---------------------------------------------------------------------
-    # Horizontale fase: één persoon herplannen met dynamisch programmeren
+    # DP: één willekeurige verpleegkundige volledig herplannen
     # ---------------------------------------------------------------------
-    def n_dp(self, nurses=None):
-        I = self.I
-        improved = False
-        nurses = list(range(I.n)) if nurses is None else list(nurses)
+    def dp_step(self):
+        """Verpleegkundigen in willekeurige volgorde: de eerste die een beter rooster
+        krijgt, wordt herpland en de functie stopt (True). Er wordt niet onthouden
+        wie eerder al herpland werd."""
+        nurses = list(range(self.I.n))
         random.shuffle(nurses)
         for i in nurses:
-            own = sum(self._is_dev(i, d, self.x[i][d]) for d in range(I.days))
-            allowed = self.budget - (self.dev - own)
-            for lam in (0.0, 20.0, 100.0, 1000.0):
-                plan = self._best_row(i, lam)
-                if plan is None:
-                    break
-                if sum(self._is_dev(i, d, s) for d, (s, _) in enumerate(plan)) <= allowed:
-                    ch = [(i, d, s, k) for d, (s, k) in enumerate(plan)]
-                    if self.changes_something(ch) and self._try_row(i, ch):
-                        improved = True
-                    break
-        return improved
+            plan = self._best_row(i)
+            if plan is None:
+                continue
+            ch = [(i, d, s, k) for d, (s, k) in enumerate(plan)]
+            if self.changes_something(ch) and self._try_row(i, ch):
+                return True
+        return False
 
     def _try_row(self, i, changes):
         before = self.objective()
         undo = [(i, d, self.x[i][d], self.a[i][d]) for _, d, _, _ in changes]
         for _, d, s, k in changes:
             self._set(i, d, s, k)
-        ok = self.dev <= self.budget and all(self._ok(i, d) for d in range(self.I.days))
+        ok = (all(self._ok(i, d) for d in range(self.I.days)) and self._changes_ok(i))
         if ok and self.objective() - before < -1e-9:
             return True
         for _, d, s, k in reversed(undo):
             self._set(i, d, s, k)
         return False
 
-    def _best_row(self, i, lam=0.0):
+    def _best_row(self, i):
         I, t, home = self.I, self.I.typ[i], self.I.dept[i]
         # 1. bijdrage van i tijdelijk uit de tellers halen
         for d in range(I.days):
             if self.x[i][d] != F:
                 self.cnt[self.a[i][d]][d][self.x[i][d]][t] -= 1
-        # 2. per dag en dienst: kost én beste afdeling (uitlenen kost w_float)
-        c = [[0.0] * NS for _ in range(I.days)]
-        best_k = [[home] * NS for _ in range(I.days)]
+        # 2. kost per dag, dienst en afdeling
+        base = [[I.w_pref * I.pref[i][d][s] + I.w_wage * I.wage[i][d][s]
+                 + I.w_dev * self._is_dev(i, d, s) for s in range(NS)]
+                for d in range(I.days)]
+        staff = [[{} for _ in range(NS)] for _ in range(I.days)]   # staff[d][s][k]
         for d in range(I.days):
-            for s in range(NS):
-                v = (I.w_pref * I.pref[i][d][s] + I.w_wage * I.wage[i][d][s]
-                     + (I.w_dev + lam) * self._is_dev(i, d, s))
-                if s != F:
-                    best = None
-                    ks = [self.a[i][d]] if I.fixed[i][d] else self.depts_for(i)
-                    for k in ks:
-                        base = self._cell(k, d, s)
-                        self.cnt[k][d][s][t] += 1
-                        m = self._cell(k, d, s) - base + I.w_float * (k != home)
-                        self.cnt[k][d][s][t] -= 1
-                        if best is None or m < best:
-                            best, best_k[d][s] = m, k
-                    v += best
-                c[d][s] = v
+            ks = [self.a[i][d]] if I.fixed[i][d] else sorted(self.depts_for(i))
+            for s in WORK:
+                for k in ks:
+                    before = self._cell(k, d, s)
+                    self.cnt[k][d][s][t] += 1
+                    staff[d][s][k] = (self._cell(k, d, s) - before
+                                      + I.w_away * (k != home))
+                    self.cnt[k][d][s][t] -= 1
         # 3. tellers herstellen
         for d in range(I.days):
             if self.x[i][d] != F:
                 self.cnt[self.a[i][d]][d][self.x[i][d]][t] += 1
-        # 4. DP. Toestand = (dienst gisteren, werkdagen deze week, totaal, reeks)
-        layer = {(I.prev_last[i], 0, 0, I.prev_run[i]): (0.0, None)}
+
+        # 4. DP. Toestand = (dienst gisteren, werkdagen deze week, totaal, reeks, afdeling)
+        #    'afdeling' = waar i nu zit; alleen nodig als het aantal wissels beperkt is.
+        limited = self.max_changes is not None
+        layer = {(I.prev_last[i], 0, 0, I.prev_run[i], home): (0.0, None, None)}
         history = []
         for d in range(I.days):
             new = {}
             allowed = ([self.x[i][d]] if I.fixed[i][d]
                        else [s for s in range(NS) if s not in I.banned[i][d]])
-            for key_old, (cost, _) in layer.items():
-                prev, wk, tot, run = key_old
+            for key_old, (cost, _, _) in layer.items():
+                prev, wk, tot, run, cur = key_old
                 if d % 7 == 0:
                     wk = 0
                 for s in allowed:
                     if (prev, s) in I.forbidden_pairs:
                         continue
                     if s == F:
-                        if 0 < run < I.min_consecutive:
+                        # een te korte reeks mag niet, tenzij ze volledig in de vorige periode ligt
+                        if 0 < run < I.min_consecutive and d > 0:
                             continue
-                        key = (s, wk, tot, 0)
+                        options = [((s, wk, tot, 0, cur), base[d][s], home)]
                     else:
                         if wk + 1 > I.max_work_week or run + 1 > I.max_consecutive:
                             continue
-                        key = (s, wk + 1, tot + 1, run + 1)
-                    val = cost + c[d][s]
-                    if key not in new or val < new[key][0]:
-                        new[key] = (val, key_old)
+                        options = []
+                        if limited:
+                            for k, c in staff[d][s].items():
+                                if k == cur:
+                                    new_cur = cur
+                                elif cur == home and self.max_changes >= 1:
+                                    new_cur = k       # de ene toegelaten overplaatsing
+                                else:
+                                    continue
+                                options.append(((s, wk + 1, tot + 1, run + 1, new_cur),
+                                                base[d][s] + c, k))
+                        else:
+                            k, c = min(staff[d][s].items(), key=lambda q: q[1])
+                            options.append(((s, wk + 1, tot + 1, run + 1, cur),
+                                            base[d][s] + c, k))
+                    for key, c, k in options:
+                        val = cost + c
+                        if key not in new or val < new[key][0]:
+                            new[key] = (val, key_old, k)
             if not new:
                 return None
             history.append(new)
             layer = new
         key = min(layer, key=lambda q: layer[q][0] + I.w_fair * abs(q[2] - I.target[i]))
-        row = [F] * I.days
+        plan = [None] * I.days
         for d in range(I.days - 1, -1, -1):
-            row[d] = key[0]
-            key = history[d][key][1]
-        return [(s, best_k[d][s] if s != F else home) for d, s in enumerate(row)]
+            _, key_prev, k = history[d][key]
+            plan[d] = (key[0], k)
+            key = key_prev
+        return plan
 
     # ---------------------------------------------------------------------
-    # Schudden: k willekeurige toegelaten stappen die echt iets veranderen
+    # Schudden: k willekeurige toegelaten wijzigingen die echt iets veranderen
     # ---------------------------------------------------------------------
-    def shake(self, k):
+    def shake(self, k, tries_per_k=200):
         kinds = [q for q in self.kinds if q != DP]
-        touched = set()
         if not kinds:
-            return touched
+            return 0
         done = tries = 0
-        while done < k and tries < 200 * k:
+        while done < k and tries < tries_per_k * k:
             tries += 1
             ch = self.random_move(random.choice(kinds))
             if not ch or not self.changes_something(ch):
                 continue
             if self.try_move(ch, accept=lambda _: True):
                 done += 1
-                touched.update(c[0] for c in ch)
-        return touched
+        return done
 
     # ---------------------------------------------------------------------
-    # KPI's
+    # Resultaten
     # ---------------------------------------------------------------------
+    def cyclicity(self):
+        """Per verpleegkundige met een cyclische lijn: aandeel dagen gelijk aan het
+        cyclische rooster. Geeft een lijst (i, aandeel)."""
+        I = self.I
+        return [(i, 1 - self.dev_row[i] / I.days) for i in range(I.n)
+                if I.cyclic[i][0] is not None]
+
     def kpis(self):
         I = self.I
-        short = over = 0
+        sh = [0, 0]
+        ov = [0, 0]
         per_dept = [0] * I.K
         for k in range(I.K):
             for d in range(I.days):
                 for s in WORK:
-                    s1, s2, o = self._short_over_types(k, d, s)
-                    short += s1 + s2
+                    s1, s2, o1, o2 = self._short_over(k, d, s)
+                    sh[0] += s1
+                    sh[1] += s2
+                    ov[0] += o1
+                    ov[1] += o2
                     per_dept[k] += s1 + s2
-                    over += o
-        ref = sum(c is not None for row in I.cyclic for c in row)
+        changes = [self.dept_changes(i) for i in range(I.n)]
+        cyc = [c for _, c in self.cyclicity()]
+        staff = [[0, 0] for _ in range(I.K)]
+        for i in range(I.n):
+            staff[I.dept[i]][I.typ[i]] += 1
         return {
             "objective": round(self.objective(), 1),
             "nurse_pref": round(self.pref_tot, 1),
             "fairness_dev": self.fair_tot,
-            "shortage": short,
+            "shortage": sh[0] + sh[1],
+            "shortage_type1": sh[0],
+            "shortage_type2": sh[1],
             "shortage_per_dept": per_dept,
-            "overstaffing": over,
-            "floated_shifts": self.floats,
+            "overstaffing": ov[0] + ov[1],
+            "over_type1": ov[0],
+            "over_type2": ov[1],
+            "shifts_outside_home": self.away,
+            "float_nurses": sum(c >= 2 for c in changes),
+            "transferred_nurses": sum(c == 1 for c in changes),
             "wage_cost": round(self.wage_tot, 1),
-            "deviation_cells": self.dev,
-            "deviation_pct": round(100 * self.dev / ref, 1) if ref else 0.0,
+            "cyclicity_mean_pct": round(100 * sum(cyc) / len(cyc), 1) if cyc else None,
+            "cyclicity_min_pct": round(100 * min(cyc), 1) if cyc else None,
+            "fully_cyclic_nurses": sum(c == 1 for c in cyc),
             "nurses": I.n,
+            "nurses_per_dept_type": staff,
         }
 
 
 # ---------------------------------------------------------------------------
 # VND en VNS
 # ---------------------------------------------------------------------------
-def vnd(r, dp_nurses=None):
-    """Stappen in de volgorde van r.kinds; DP als laatste, eventueel beperkt
-    tot bepaalde personen (bv. wie geschud werd)."""
-    kinds = [q for q in r.kinds if q != DP]
-    hoods = [lambda q=q: r.improve(q) for q in kinds]
-    if DP in r.kinds:
-        hoods.append(lambda: r.n_dp(dp_nurses))
+def vnd(r, deadline=None):
+    """Buurten in vaste volgorde. Na elke verbetering terug naar de eerste buurt.
+    Stopt ook als de deadline (tijdstip) voorbij is."""
     j = 0
-    while j < len(hoods):
-        j = 0 if hoods[j]() else j + 1
+    while j < len(r.kinds):
+        if deadline is not None and time.time() > deadline:
+            return
+        j = 0 if r.improve(r.kinds[j]) else j + 1
 
 
-def vns(inst, start_x, start_a=None, budget=None, kinds=None, floating=True,
-        time_limit=60, k_max=10, seed=0, verbose=False):
+def vns(inst, start_x, start_a=None, floating=True, allow_transfer=True, kinds=None,
+        time_limit=60, k_min=1, k_max=10, k_step=1, shake_tries_per_k=200,
+        seed=0, verbose=False):
+    """Basis-VNS. 'best' is tegelijk de huidige en de beste oplossing: er wordt
+    alleen naar een strikt betere oplossing overgeschakeld.
+    k_min, k_max, k_step: sterkte van het schudden (aantal willekeurige wijzigingen).
+    shake_tries_per_k: maximaal aantal pogingen per gelukte schudwijziging."""
     random.seed(seed)
-    r = Roster(inst, prepare_start(inst, start_x), start_a, budget, kinds, floating)
-    vnd(r)
-    cur = ([row[:] for row in r.x], [row[:] for row in r.a])
-    cur_obj = best_obj = r.objective()
-    best = cur
-    t0, k = time.time(), 1
-    while time.time() - t0 < time_limit:
-        touched = r.shake(k)
-        if not touched:
-            break                                   # niets meer te schudden (bv. niveau 0)
-        vnd(r, dp_nurses=touched)
-        if r.objective() < cur_obj - 1e-9:
-            cur, cur_obj, k = ([row[:] for row in r.x], [row[:] for row in r.a]), r.objective(), 1
-            if cur_obj < best_obj:
-                best, best_obj = cur, cur_obj
-                if verbose:
-                    print(f"{time.time()-t0:6.1f}s  beste = {best_obj:.1f}")
+    t0 = time.time()
+    deadline = t0 + time_limit
+    r = Roster(inst, prepare_start(inst, start_x), start_a, floating, allow_transfer, kinds)
+    vnd(r, deadline)
+    best = ([row[:] for row in r.x], [row[:] for row in r.a])
+    best_obj = r.objective()
+    if verbose:
+        print(f"{time.time() - t0:6.1f}s  na eerste VND = {best_obj:.1f}")
+    k = k_min
+    while time.time() < deadline:
+        if r.shake(k, shake_tries_per_k) == 0:
+            break                               # niets meer te schudden
+        vnd(r, deadline)
+        if r.objective() < best_obj - 1e-9:
+            best = ([row[:] for row in r.x], [row[:] for row in r.a])
+            best_obj, k = r.objective(), k_min
+            if verbose:
+                print(f"{time.time() - t0:6.1f}s  beste = {best_obj:.1f}")
         else:
-            r = Roster(inst, cur[0], cur[1], budget, kinds, floating)
-            k = k + 1 if k < k_max else 1
-    return Roster(inst, best[0], best[1], budget, kinds, floating)
+            r = Roster(inst, best[0], best[1], floating, allow_transfer, kinds)
+            k = k + k_step if k + k_step <= k_max else k_min
+    return Roster(inst, best[0], best[1], floating, allow_transfer, kinds)
 
 
 # ---------------------------------------------------------------------------
-# Fase 3: aanwerven en ontslaan, pas na uitlenen
+# Aanwerven en ontslaan
 # ---------------------------------------------------------------------------
-def _add_nurse(inst, k, t, target, wage_row):
-    """Nieuwe verpleegkundige: voorkeur 5 voor elke dienst (case), geen cyclische lijn."""
+def staff_cost(inst):
+    """Loonkost van het personeel volgens contract: per verpleegkundige het gewenste
+    aantal diensten maal haar gemiddelde loon per dienst."""
+    total = 0.0
+    for i in range(inst.n):
+        avg = sum(inst.wage[i][d][s] for d in range(inst.days) for s in WORK) / (3 * inst.days)
+        total += inst.target[i] * avg
+    return total
+
+
+def decision_score(inst, r, w_cost):
+    """Score voor aanwerven/ontslaan: de doelfunctie plus de personeelskost
+    (w_cost = strafpunten per euro)."""
+    return r.objective() + w_cost * staff_cost(inst)
+
+
+def _wage_row(t, days):
+    return [[(WAGE[t][s][1] if d % 7 >= 5 else WAGE[t][s][0]) if s != F else 0
+             for s in range(NS)] for d in range(days)]
+
+
+def _add_nurse(inst, k, t, target, number):
+    """Nieuwe verpleegkundige: voorkeur 5 voor alles (case), geen cyclische lijn."""
     def add(lst, v):
         return list(lst) + [v]
     return replace(
         inst,
-        pref=add(inst.pref, [[5, 5, 5, 0] for _ in range(inst.days)]),
+        pref=add(inst.pref, [[5, 5, 5, 5] for _ in range(inst.days)]),
         typ=add(inst.typ, t), dept=add(inst.dept, k),
         cyclic=add(inst.cyclic, [None] * inst.days),
-        target=add(inst.target, target), wage=add(inst.wage, wage_row),
-        can_float=add(inst.can_float, set(range(inst.K))),
+        target=add(inst.target, target), wage=add(inst.wage, _wage_row(t, inst.days)),
+        ids=add(inst.ids, f"NEW{DEPT_NAMES[k]}{number:02d}_T{t + 1}"),
+        employment=add(inst.employment, target / SHIFTS_FULL_TIME),
+        can_work=add(inst.can_work, set(range(inst.K))),
         fixed=add(inst.fixed, [False] * inst.days),
         prev_last=add(inst.prev_last, F), prev_run=add(inst.prev_run, 0))
 
@@ -641,139 +793,293 @@ def _remove_nurse(inst, i):
         return [v for j, v in enumerate(lst) if j != i]
     return replace(inst, pref=rm(inst.pref), typ=rm(inst.typ), dept=rm(inst.dept),
                    cyclic=rm(inst.cyclic), target=rm(inst.target), wage=rm(inst.wage),
-                   can_float=rm(inst.can_float), fixed=rm(inst.fixed),
+                   ids=rm(inst.ids), employment=rm(inst.employment),
+                   can_work=rm(inst.can_work), fixed=rm(inst.fixed),
                    prev_last=rm(inst.prev_last), prev_run=rm(inst.prev_run))
 
 
-def hire_fire(inst, r, kinds=None, time_limit=20, hire_threshold=10,
-              fire_threshold=20, new_target=20, max_changes=10, verbose=False):
-    """Na de VNS (mét uitlenen):
-    - aanwerven: per afdeling en type, zolang het resterende tekort over de
-      4 weken >= hire_threshold diensten is, één persoon bijnemen en opnieuw VNS;
-    - ontslaan: per afdeling en type, als het overschot >= fire_threshold is,
-      de persoon met de hoogste gemiddelde aversiescore (case) proberen weg te
-      laten; behouden als het tekort daardoor niet stijgt.
-    Uitlenen gebeurt dus altijd eerst. Geeft (instance, roster, logboek)."""
+def _aversion(inst, i):
+    """Gemiddelde aversiescore: per dag de minst erge werkdienst, verlofdagen niet meegeteld."""
+    vals = [min(inst.pref[i][d][s] for s in WORK) for d in range(inst.days)]
+    vals = [v for v in vals if v < inst.leave_threshold]
+    return sum(vals) / len(vals) if vals else 0.0
+
+
+def _per_dept_type(r, index):
+    """Tekort (index 0) of overschot (index 1) per (afdeling, type)."""
+    out = {}
+    for k in range(r.I.K):
+        for d in range(r.I.days):
+            for s in WORK:
+                s1, s2, o1, o2 = r._short_over(k, d, s)
+                vals = (s1, s2) if index == 0 else (o1, o2)
+                for t in (0, 1):
+                    out[(k, t)] = out.get((k, t), 0) + vals[t]
+    return sorted(out.items(), key=lambda q: -q[1])
+
+
+def hire_fire(inst, r, floating=True, allow_transfer=True, w_cost=0.25,
+              hire_threshold=10, fire_threshold=20, new_target=SHIFTS_FULL_TIME,
+              fire_candidates=5, keep_shortage=True, verbose=False, **vns_args):
+    """Na de VNS. Een aanwerving of ontslag wordt alleen aanvaard als de totale score
+    (doelfunctie + w_cost x personeelskost) daalt. Bij ontslag mag het tekort
+    bovendien niet stijgen als keep_shortage = True.
+    - Aanwerven: per (afdeling, type) met een tekort >= hire_threshold, van groot naar
+      klein; de eerste aanwerving die de score verlaagt, wordt behouden. Herhalen tot
+      geen enkele aanwerving nog loont.
+    - Ontslaan: per (afdeling, type) met een overschot >= fire_threshold; per groep
+      worden de fire_candidates personen met de hoogste aversie geprobeerd.
+      Herhalen tot geen enkel ontslag nog loont.
+    Geeft (instance, roster, logboek)."""
     log = []
-    for _ in range(max_changes):
-        need = {}
-        for k in range(inst.K):
-            for d in range(inst.days):
-                for s in WORK:
-                    s1, s2, _ = r._short_over_types(k, d, s)
-                    need[(k, 0)] = need.get((k, 0), 0) + s1
-                    need[(k, 1)] = need.get((k, 1), 0) + s2
-        (k, t), amount = max(need.items(), key=lambda q: q[1])
-        if amount < hire_threshold:
+    score = decision_score(inst, r, w_cost)
+    hired = 0
+
+    def run(new_inst, x, a):
+        return vns(new_inst, x, a, floating=floating, allow_transfer=allow_transfer,
+                   **vns_args)
+
+    # --- aanwerven ---
+    while True:
+        accepted = False
+        for (k, t), amount in _per_dept_type(r, 0):
+            if amount < hire_threshold:
+                break
+            new_inst = _add_nurse(inst, k, t, min(new_target, amount), hired + 1)
+            new_r = run(new_inst, r.x + [[F] * inst.days], r.a + [[k] * inst.days])
+            new_score = decision_score(new_inst, new_r, w_cost)
+            if verbose:
+                print(f"  aanwerving {DEPT_NAMES[k]} type {t + 1}: score {score:.0f} -> {new_score:.0f}")
+            if new_score < score - 1e-9:
+                hired += 1
+                log.append(f"aanwerving afdeling {DEPT_NAMES[k]}, type {t + 1} "
+                           f"(tekort {amount}, score {score:.0f} -> {new_score:.0f})")
+                inst, r, score, accepted = new_inst, new_r, new_score, True
+                break
+        if not accepted:
             break
-        ref = next(j for j in range(inst.n) if inst.typ[j] == t)
-        inst = _add_nurse(inst, k, t, min(new_target, amount), [row[:] for row in inst.wage[ref]])
-        r = vns(inst, r.x + [[F] * inst.days], r.a + [[k] * inst.days],
-                kinds=kinds, time_limit=time_limit)
-        log.append(f"aanwerving afdeling {k}, type {t + 1} (resterend tekort {amount})")
-        if verbose:
-            print(log[-1], r.kpis()["shortage"])
-    for _ in range(max_changes):
-        surplus = {}
-        for k in range(inst.K):
-            for d in range(inst.days):
-                for s in WORK:
-                    surplus[k] = surplus.get(k, 0) + r._short_over_types(k, d, s)[2]
-        k, amount = max(surplus.items(), key=lambda q: q[1])
-        if amount < fire_threshold:
+
+    # --- ontslaan ---
+    while True:
+        accepted = False
+        for (k, t), amount in _per_dept_type(r, 1):
+            if amount < fire_threshold:
+                break
+            cands = [i for i in range(inst.n) if inst.dept[i] == k and inst.typ[i] == t
+                     and inst.cyclic[i][0] is not None]
+            cands.sort(key=lambda i: -_aversion(inst, i))
+            for i in cands[:fire_candidates]:
+                new_inst = _remove_nurse(inst, i)
+                new_r = run(new_inst, [row for j, row in enumerate(r.x) if j != i],
+                            [row for j, row in enumerate(r.a) if j != i])
+                new_score = decision_score(new_inst, new_r, w_cost)
+                worse_care = keep_shortage and new_r.kpis()["shortage"] > r.kpis()["shortage"]
+                if verbose:
+                    print(f"  ontslag {inst.ids[i]}: score {score:.0f} -> {new_score:.0f}"
+                          f"{' (tekort stijgt)' if worse_care else ''}")
+                if new_score < score - 1e-9 and not worse_care:
+                    log.append(f"ontslag {inst.ids[i]} uit afdeling {DEPT_NAMES[k]}, type {t + 1} "
+                               f"(overschot {amount}, score {score:.0f} -> {new_score:.0f})")
+                    inst, r, score, accepted = new_inst, new_r, new_score, True
+                    break
+            if accepted:
+                break
+        if not accepted:
             break
-        cands = [i for i in range(inst.n) if inst.dept[i] == k and inst.cyclic[i][0] is not None]
-        aversion = lambda i: sum(min(inst.pref[i][d][s] for s in WORK) for d in range(inst.days))
-        i = max(cands, key=aversion)
-        new_inst = _remove_nurse(inst, i)
-        new_r = vns(new_inst, [row for j, row in enumerate(r.x) if j != i],
-                    [row for j, row in enumerate(r.a) if j != i],
-                    kinds=kinds, time_limit=time_limit)
-        if new_r.kpis()["shortage"] > r.kpis()["shortage"]:
-            break
-        log.append(f"ontslag verpleegkundige {i} uit afdeling {k} (overschot {amount})")
-        inst, r = new_inst, new_r
-        if verbose:
-            print(log[-1])
     return inst, r, log
 
 
 # ---------------------------------------------------------------------------
-# Gevoeligheidsanalyse over de niveaus, met en zonder uitlenen
+# Inlezen van spoor 1 (bestanden in files/)
 # ---------------------------------------------------------------------------
-def run_levels(inst, levels=(0, 1, 2, 3, 4, 5), time_limit=20, seed=0):
-    results = []
-    for floating in (False, True):
-        x, a = inst.cyclic, None
-        for lv in levels:
-            r = vns(inst, x, a, kinds=LEVELS[lv], floating=floating,
-                    time_limit=time_limit, seed=seed)
-            k = r.kpis()
-            k.update(level=lv, floating=floating)
-            results.append(k)
-            x, a = r.x, r.a                      # warme start voor het volgende niveau
-    return results
+def _numbers(line):
+    return [t for t in re.split(r"[\s,;]+", line.strip()) if t]
 
 
-# ---------------------------------------------------------------------------
-# Demo met verzonnen data (vervang door jullie eigen invoer)
-# ---------------------------------------------------------------------------
-def demo_instance(n_per_dept=(32, 28, 30, 26), seed=1):
-    random.seed(seed)
-    days, K = 28, len(n_per_dept)
-    base = ("EEELLFF" "LLNNFFF" "EEELLFF" "NNNFFFF")
-    base = [NAMES.index(c) for c in base]
-    dept = [k for k, m in enumerate(n_per_dept) for _ in range(m)]
-    n = len(dept)
-    cyclic = [base[7 * (i % 4):] + base[:7 * (i % 4)] for i in range(n)]
-    typ = [0 if i % 3 == 0 else 1 for i in range(n)]
-    pref = [[[random.randint(1, 9) for _ in WORK] + [0] for _ in range(days)]
-            for _ in range(n)]
-    for i in range(n):
-        if random.random() < 0.3:
-            pref[i][random.randrange(days)] = [100, 100, 100, 0]
-        if random.random() < 0.3:
-            pref[i][random.randrange(days)][N] = 100
-    # vraag rond het cyclische aanbod, met een afdeling met tekorten (0)
-    # en een afdeling met overschotten (3)
-    bias = [1, 0, 0, -1]
-    demand = [[[[0, 0] for _ in WORK] for _ in range(days)] for _ in range(K)]
-    for i in range(n):
-        for d in range(days):
-            if cyclic[i][d] != F:
-                demand[dept[i]][d][cyclic[i][d]][typ[i]] += 1
-    for k in range(K):
-        for d in range(days):
-            for s in WORK:
-                for t in (0, 1):
-                    v = demand[k][d][s][t] + random.choice((-1, 0, 0, 1))
-                    if random.random() < 0.4:
-                        v += bias[k]
-                    demand[k][d][s][t] = max(0, v)
-    target = [20 if i % 5 else 15 for i in range(n)]
-    wage = [[[100 + 20 * (s == N) + 30 * (d % 7 >= 5) if s != F else 0
-              for s in range(NS)] for d in range(days)] for _ in range(n)]
-    prev_last = [row[-1] for row in cyclic]
-    prev_run = []
-    for row in cyclic:
-        k = 0
-        while k < days and row[days - 1 - k] != F:
-            k += 1
-        prev_run.append(k)
+def _read_cyclic(path):
+    rows = []
+    with open(path) as f:
+        lines = [ln for ln in f if ln.strip()]
+    for ln in lines:
+        toks = _numbers(ln)
+        if len(toks) == 1 and not rows:
+            continue                            # eerste lijn: aantal personen
+        vals = [int(float(v)) for v in toks]
+        if len(vals) == 7:
+            vals = vals * 4
+        rows.append([CODE_TO_SHIFT[v] for v in vals])
+    return rows
+
+
+def _read_personnel(path, days):
+    nurses = []
+    with open(path) as f:
+        for ln in f:
+            toks = _numbers(ln)
+            if len(toks) < 5 * days + 3:
+                continue                        # kop of aantal
+            pid, nums = toks[0], [float(v) for v in toks[1:]]
+            prefs = nums[:5 * days]
+            emp, typ = nums[5 * days], int(nums[5 * days + 1])
+            pref = [[prefs[5 * d + PREF_COLUMN[s]] for s in range(NS)] for d in range(days)]
+            nurses.append((pid, pref, emp, typ))
+    return nurses
+
+
+def _prev_from_cyclic(row):
+    """Vorige periode = hetzelfde cyclische rooster: laatste dienst en lopende reeks."""
+    run = 0
+    while run < len(row) and row[len(row) - 1 - run] != F:
+        run += 1
+    return row[-1], run
+
+
+def load_spoor1(files_dir, depts=DEPT_NAMES, days=28, **instance_args):
+    """Leest Cyclic_roster_dpt_X.txt en Personnel_dpt_X.txt van spoor 1 voor alle
+    afdelingen en bouwt één Instance. Rij i van het rooster hoort bij rij i van
+    het personeelsbestand."""
+    pref, typ, dept, cyclic, target, wage, ids, emp = [], [], [], [], [], [], [], []
+    for k, X in enumerate(depts):
+        roster = _read_cyclic(os.path.join(files_dir, f"Cyclic_roster_dpt_{X}.txt"))
+        staff = _read_personnel(os.path.join(files_dir, f"Personnel_dpt_{X}.txt"), days)
+        if len(roster) != len(staff):
+            raise ValueError(f"afdeling {X}: {len(roster)} roosterlijnen, "
+                             f"{len(staff)} verpleegkundigen")
+        for row, (pid, p, e, t) in zip(roster, staff):
+            if len(row) != days:
+                raise ValueError(f"afdeling {X}, {pid}: {len(row)} dagen in plaats van {days}")
+            t0 = t - 1                          # spoor 1: type 1/2 -> 0/1
+            pref.append(p)
+            typ.append(t0)
+            dept.append(k)
+            cyclic.append(row)
+            target.append(round(SHIFTS_FULL_TIME * e))
+            wage.append(_wage_row(t0, days))
+            ids.append(pid)
+            emp.append(e)
+    demand = [[[[MIN_TYPE1, REQ[DEPT_NAMES.index(X)][s] - MIN_TYPE1] for s in WORK]
+               for _ in range(days)] for X in depts]
+    prev = [_prev_from_cyclic(row) for row in cyclic]
     return Instance(pref=pref, typ=typ, dept=dept, demand=demand, cyclic=cyclic,
-                    target=target, wage=wage, prev_last=prev_last, prev_run=prev_run)
+                    target=target, wage=wage, ids=ids, employment=emp,
+                    prev_last=[p[0] for p in prev], prev_run=[p[1] for p in prev],
+                    **instance_args)
+
+
+# ---------------------------------------------------------------------------
+# Wegschrijven
+# ---------------------------------------------------------------------------
+DAYS_NL = ["ma", "di", "wo", "do", "vr", "za", "zo"]
+
+
+def write_roster(r, path):
+    """Rooster leesbaar: één lijn per verpleegkundige, per thuisafdeling.
+    Een dienst in een andere afdeling krijgt die afdeling erbij, bv. 'L>B'.
+    Kolom 'cyc%' = aandeel dagen gelijk aan het cyclische rooster."""
+    I = r.I
+    head = " ".join(f"{DAYS_NL[d % 7]}{d // 7 + 1}".ljust(4) for d in range(I.days))
+    cyc = dict(r.cyclicity())
+    lines = []
+    for k in range(I.K):
+        lines.append(f"\n=== Afdeling {DEPT_NAMES[k]} ===")
+        lines.append("id           type  #dn  wissels  cyc%  " + head)
+        for i in range(I.n):
+            if I.dept[i] != k:
+                continue
+            cells = []
+            for d in range(I.days):
+                s = NAMES[r.x[i][d]]
+                if r.x[i][d] != F and r.a[i][d] != k:
+                    s += ">" + DEPT_NAMES[r.a[i][d]]
+                cells.append(s.ljust(4))
+            c = f"{100 * cyc[i]:5.1f}" if i in cyc else "    -"
+            lines.append(f"{I.ids[i]:<12} {I.typ[i] + 1:<5} {r.work[i]:<4} "
+                         f"{r.dept_changes(i):<8} {c} " + " ".join(cells))
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w") as f:
+        f.write("\n".join(lines) + "\n")
+
+
+def print_kpis(title, kpis):
+    keys = ("objective", "shortage", "shortage_type1", "shortage_type2", "overstaffing",
+            "nurse_pref", "fairness_dev", "shifts_outside_home", "float_nurses",
+            "transferred_nurses", "cyclicity_mean_pct", "cyclicity_min_pct",
+            "fully_cyclic_nurses", "wage_cost", "nurses")
+    print(f"\n{title}")
+    for key in keys:
+        print(f"  {key:<22} {kpis[key]}")
+
+
+def compare_staff(before_inst, after_inst):
+    """Aantal verpleegkundigen per afdeling en type, voor en na aanwerven/ontslaan."""
+    def count(inst):
+        c = [[0, 0] for _ in range(inst.K)]
+        for i in range(inst.n):
+            c[inst.dept[i]][inst.typ[i]] += 1
+        return c
+    b, a = count(before_inst), count(after_inst)
+    print("\nVerpleegkundigen per afdeling (type 1 / type 2): voor -> na aanwerven/ontslaan")
+    for k in range(before_inst.K):
+        print(f"  {DEPT_NAMES[k]}: {b[k][0]:>3} / {b[k][1]:<3} -> {a[k][0]:>3} / {a[k][1]:<3}"
+              f"   (verschil {a[k][0] - b[k][0]:+d} / {a[k][1] - b[k][1]:+d})")
+    print(f"  Totaal: {before_inst.n} -> {after_inst.n}")
+
+
+# ---------------------------------------------------------------------------
+# Uitvoeren
+# ---------------------------------------------------------------------------
+HERE = os.path.dirname(os.path.abspath(__file__))
+FILES_DIR = os.path.join(HERE, "..", "files")       # uitvoer van spoor 1
+RESULTS_DIR = os.path.join(HERE, "..", "results")
+
+FLOAT_SETTINGS = (False, True)   # één keer zonder en één keer met floats
+ALLOW_TRANSFER = True            # zonder floats: één overplaatsing toegelaten?
+
+VNS_SETTINGS = dict(
+    time_limit=300,              # seconden per VNS (de VND keert na elke wijziging terug
+                                 # naar de eerste buurt; dat vraagt meer tijd)
+    k_min=1,                     # schudsterkte bij de start en na een verbetering
+    k_max=10,                    # maximale schudsterkte
+    k_step=1,                    # stap waarmee k stijgt zonder verbetering
+    shake_tries_per_k=200,       # maximaal aantal pogingen = shake_tries_per_k * k
+    seed=0,
+)
+HIRE_FIRE_SETTINGS = dict(
+    w_cost=0.25,                 # strafpunten per euro personeelskost
+    hire_threshold=10,           # minimum tekort (diensten) om een aanwerving te proberen
+    fire_threshold=20,           # minimum overschot (diensten) om een ontslag te proberen
+    fire_candidates=5,           # aantal kandidaten per (afdeling, type)
+    keep_shortage=True,          # ontslag mag het tekort niet doen stijgen
+)
+HIRE_FIRE_VNS_TIME = 30          # seconden per VNS binnen aanwerven/ontslaan
+
+
+def run_scenario(floating):
+    label = "met floats" if floating else "zonder floats"
+    tag = "floats" if floating else "geen_floats"
+    inst = load_spoor1(FILES_DIR)
+    start = Roster(inst, prepare_start(inst, inst.cyclic), floating=floating,
+                   allow_transfer=ALLOW_TRANSFER)
+    print_kpis(f"[{label}] Cyclisch rooster spoor 1", start.kpis())
+
+    r = vns(inst, inst.cyclic, floating=floating, allow_transfer=ALLOW_TRANSFER,
+            verbose=True, **VNS_SETTINGS)
+    print_kpis(f"[{label}] Na VNS", r.kpis())
+    print("  overtredingen:", check_roster(inst, r.x))
+    write_roster(r, os.path.join(RESULTS_DIR, f"spoor2_{tag}_na_vns.txt"))
+
+    hf_vns = {**VNS_SETTINGS, "time_limit": HIRE_FIRE_VNS_TIME}
+    inst2, r2, log = hire_fire(inst, r, floating=floating, allow_transfer=ALLOW_TRANSFER,
+                               verbose=True, **HIRE_FIRE_SETTINGS, **hf_vns)
+    for line in log:
+        print("  " + line)
+    print_kpis(f"[{label}] Na aanwerven/ontslaan", r2.kpis())
+    print("  overtredingen:", check_roster(inst2, r2.x))
+    compare_staff(inst, inst2)
+    write_roster(r2, os.path.join(RESULTS_DIR, f"spoor2_{tag}_na_hire_fire.txt"))
+    return r, r2
 
 
 if __name__ == "__main__":
-    inst = demo_instance()
-    print("Cyclisch rooster:", Roster(inst, prepare_start(inst, inst.cyclic)).kpis())
-    r = vns(inst, inst.cyclic, time_limit=30, verbose=True)
-    print("Na VNS (alles, met uitlenen):", r.kpis())
-    print("Overtredingen:", check_roster(inst, r.x))
-    inst2, r2, log = hire_fire(inst, r, time_limit=15, verbose=True)
-    print("Na aanwerven/ontslaan:", r2.kpis())
-    print("\nNiveaus, zonder en met uitlenen:")
-    for row in run_levels(inst, time_limit=10):
-        print(row["floating"], row["level"], {k: row[k] for k in
-              ("objective", "shortage", "overstaffing", "floated_shifts",
-               "nurse_pref", "deviation_pct")})
+    for floating in FLOAT_SETTINGS:
+        run_scenario(floating)
