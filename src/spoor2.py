@@ -1079,7 +1079,40 @@ def run_scenario(floating):
     write_roster(r2, os.path.join(RESULTS_DIR, f"spoor2_{tag}_na_hire_fire.txt"))
     return r, r2
 
+# ---------------------------------------------------------------------------
+# Om de minuut de beste score tot nu toe tonen
+# ---------------------------------------------------------------------------
+PRINT_BEST_EVERY = 60        # seconden tussen twee meldingen
+_t0 = time.time()
+_state = {"last": time.time(), "deadline": None, "best": None}
+
+
+def vnd(r, deadline=None):
+    """Zelfde VND als hierboven, maar toont om de PRINT_BEST_EVERY seconden
+    de beste score van de VNS die nu loopt."""
+    j = 0
+    while j < len(r.kinds):
+        now = time.time()
+        if deadline is not None and now > deadline:
+            return
+        if deadline != _state["deadline"]:          # er is een nieuwe VNS gestart
+            _state["deadline"], _state["best"] = deadline, None
+        obj = r.objective()
+        if _state["best"] is None or obj < _state["best"]:
+            _state["best"] = obj
+        if now - _state["last"] >= PRINT_BEST_EVERY:
+            _state["last"] = now
+            print(f"    [{(now - _t0) / 60:5.1f} min] beste score tot nu toe: "
+                  f"{_state['best']:.0f}", flush=True)
+        j = 0 if r.improve(r.kinds[j]) else j + 1
 
 if __name__ == "__main__":
     for floating in FLOAT_SETTINGS:
         run_scenario(floating)
+
+if __name__ == "__main__":
+    for naam in sorted(os.listdir(RESULTS_DIR)):
+        if naam.startswith("spoor2_") and naam.endswith(".txt"):
+            print(f"\n##### {naam} #####")
+            with open(os.path.join(RESULTS_DIR, naam)) as f:
+                print(f.read())
