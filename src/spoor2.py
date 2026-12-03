@@ -24,6 +24,23 @@ Belangrijkste regels:
 
 Zeven soorten wijzigingen (buurten), in deze volgorde in de VND:
     SWAP_WORK, CHANGE_WORK, MOVE_OFF, SWAP, CHANGE, WEEKEND, DP
+
+Harde regels:
+    H1 één toewijzing per dag (E, L, N of F)
+    H2 minimale bezetting per dag en dienst (REQ)
+    H3 minstens MIN_TYPE1 type 1 per dag en dienst
+    H4 elke gebruikte verpleegkundige werkt precies 20 x FTE diensten
+    H5 max 6 werkdagen op rij (ook over de grens met de vorige periode)
+    H6 min 2 werkdagen op rij (ook over de grens met de vorige periode)
+    H7 min 11u rust tussen twee diensten (ook vanaf de vorige periode)
+    H8 eigen verpleegkundigen blijven in dienst en worden altijd ingezet
+    H9 een aanwerving (id begint met HIRE_PREFIX) die niet gebruikt wordt, is elke
+       dag vrij en telt nergens mee
+H1 en H5-H7 worden bij elke wijziging gecontroleerd. H2-H4 (en het inzetten uit H8)
+krijgen een straf W_HARD per overtreden dienst, zo groot dat een wijziging die een
+overtreding toevoegt nooit aanvaard wordt; zodra het rooster ze respecteert, blijft dat
+zo. Het rooster is pas haalbaar als 'hard_violations' = 0. Kan dat niet met het
+huidige personeel, dan worden er verpleegkundigen aangeworven.
 """
 
 import math
@@ -68,6 +85,8 @@ WAGE = {                               # loon per dienst (tabel 9.16): (week, we
     1: {E: (120, 162), L: (132, 178.2), N: (162, 218.7)},     # type 2
 }
 SHIFTS_FULL_TIME = 20                  # diensten in 4 weken voor een voltijdse (5-2)
+HIRE_PREFIX = "NEW"                    # id van een aanwerving (spoor 1 en spoor 2) begint hiermee
+W_HARD = 10000.0                       # straf per overtreden dienst van H2, H3 of H4
 
 # Omzetting van spoor 1 naar deze code
 CODE_TO_SHIFT = {0: F, 1: E, 2: L, 3: N}   # spoor 1: 0 = vrij, 1..3 = dienst volgens startuur
@@ -104,9 +123,9 @@ class Instance:
 
     # gewichten van de doelfunctie
     w_pref: float = 1.0
-    w_short: float = 100.0
+    w_short: float = W_HARD  # H2 en H3: per ontbrekende dienst (hard)
     w_over: float = 10.0
-    w_fair: float = 5.0
+    w_fair: float = W_HARD   # H4: per dienst verschil met 20 x FTE (hard)
     w_away: float = 3.0     # per dienst buiten de thuisafdeling
     w_wage: float = 0.0
     w_dev: float = 0.0      # per cel die afwijkt van het cyclische rooster (0 = alleen meten)
@@ -133,6 +152,8 @@ class Instance:
             self.shift_start = dict(SHIFT_START)
         if self.shift_length is None:
             self.shift_length = dict(SHIFT_LENGTH)
+        # H8/H9: aanwervingen herkennen aan hun id; de rest is eigen personeel
+        self.hire = [str(pid).startswith(HIRE_PREFIX) for pid in self.ids]
         # verboden opeenvolgingen (gisteren, vandaag): minder dan min_rest uur rust
         self.forbidden_pairs = frozenset(
             (s1, s2) for s1 in WORK for s2 in WORK
@@ -242,7 +263,8 @@ class Roster:
         self.work = [0] * I.n
         self.wk = [[0] * I.weeks for _ in range(I.n)]
         self.dev_row = [0] * I.n
-        self.pref_tot = self.wage_tot = 0.0
+        self.pref_row = [0.0] * I.n
+        self.wage_tot = 0.0
         self.away = 0
         for i in range(I.n):
             for d in range(I.days):
@@ -250,7 +272,7 @@ class Roster:
                 if s == F:
                     self.a[i][d] = I.dept[i]
                 k = self.a[i][d]
-                self.pref_tot += I.pref[i][d][s]
+                self.pref_row[i] += I.pref[i][d][s]
                 self.wage_tot += I.wage[i][d][s]
                 self.dev_row[i] += self._is_dev(i, d, s)
                 if s != F:
@@ -261,7 +283,22 @@ class Roster:
         self.dev = sum(self.dev_row)
         self.staff_tot = sum(self._cell(k, d, s) for k in range(I.K)
                              for d in range(I.days) for s in WORK)
-        self.fair_tot = sum(abs(self.work[i] - I.target[i]) for i in range(I.n))
+        terms = [self._terms(i) for i in range(I.n)]
+        self.pref_tot = sum(p for p, _ in terms)
+        self.fair_tot = sum(f for _, f in terms)
+
+    # --- H8/H9: wie telt mee? -------------------------------------------------
+    def _used(self, i):
+        """Eigen personeel wordt altijd ingezet (H8). Een aanwerving telt alleen mee
+        als ze minstens één dienst werkt (H9)."""
+        return not self.I.hire[i] or self.work[i] > 0
+
+    def _terms(self, i):
+        """(voorkeurskost, verschil met 20 x FTE) van verpleegkundige i;
+        (0, 0) voor een aanwerving die niet gebruikt wordt."""
+        if not self._used(i):
+            return 0.0, 0
+        return self.pref_row[i], abs(self.work[i] - self.I.target[i])
 
     def _is_dev(self, i, d, s):
         cyc = self.I.cyclic[i][d]
@@ -293,12 +330,12 @@ class Roster:
         if old == s and ok_ == k:
             return
         t, home = I.typ[i], I.dept[i]
-        self.pref_tot += I.pref[i][d][s] - I.pref[i][d][old]
+        p0, f0 = self._terms(i)
+        self.pref_row[i] += I.pref[i][d][s] - I.pref[i][d][old]
         self.wage_tot += I.wage[i][d][s] - I.wage[i][d][old]
         delta_dev = self._is_dev(i, d, s) - self._is_dev(i, d, old)
         self.dev_row[i] += delta_dev
         self.dev += delta_dev
-        self.fair_tot -= abs(self.work[i] - I.target[i])
         if old != F:
             self.staff_tot -= self._cell(ok_, d, old)
             self.cnt[ok_][d][old][t] -= 1
@@ -313,7 +350,9 @@ class Roster:
             self.work[i] += 1
             self.wk[i][d // 7] += 1
             self.away += k != home
-        self.fair_tot += abs(self.work[i] - I.target[i])
+        p1, f1 = self._terms(i)
+        self.pref_tot += p1 - p0
+        self.fair_tot += f1 - f0
         self.x[i][d], self.a[i][d] = s, k
 
     # --- afdelingswissels van één verpleegkundige -----------------------------
@@ -452,8 +491,8 @@ class Roster:
         diensten buiten de thuisafdeling. Geeft None bij verschillende types."""
         I = self.I
         i, j = changes[0][0], changes[-1][0]
-        if I.typ[i] != I.typ[j]:
-            return None
+        if I.typ[i] != I.typ[j] or I.hire[i] or I.hire[j]:
+            return None                     # dan volledig uitrekenen via try_move
         delta = 0.0
         dwork = {i: 0, j: 0}
         for p, d, s, k in changes:
@@ -533,12 +572,16 @@ class Roster:
         nurses = list(range(self.I.n))
         random.shuffle(nurses)
         for i in nurses:
+            plans = []
             plan = self._best_row(i)
-            if plan is None:
-                continue
-            ch = [(i, d, s, k) for d, (s, k) in enumerate(plan)]
-            if self.changes_something(ch) and self._try_row(i, ch):
-                return True
+            if plan is not None:
+                plans.append(plan)
+            if self.I.hire[i]:              # H9: een aanwerving mag ook niet gebruikt worden
+                plans.append([(F, self.I.dept[i])] * self.I.days)
+            for plan in plans:
+                ch = [(i, d, s, k) for d, (s, k) in enumerate(plan)]
+                if self.changes_something(ch) and self._try_row(i, ch):
+                    return True
         return False
 
     def _try_row(self, i, changes):
@@ -658,7 +701,7 @@ class Roster:
         cyclische rooster. Geeft een lijst (i, aandeel)."""
         I = self.I
         return [(i, 1 - self.dev_row[i] / I.days) for i in range(I.n)
-                if I.cyclic[i][0] is not None]
+                if I.cyclic[i][0] is not None and self._used(i)]
 
     def kpis(self):
         I = self.I
@@ -677,8 +720,10 @@ class Roster:
         changes = [self.dept_changes(i) for i in range(I.n)]
         cyc = [c for _, c in self.cyclicity()]
         staff = [[0, 0] for _ in range(I.K)]
-        for i in range(I.n):
+        used = [i for i in range(I.n) if self._used(i)]
+        for i in used:
             staff[I.dept[i]][I.typ[i]] += 1
+        hard = sh[0] + sh[1] + self.fair_tot       # H2 + H3 + H4
         return {
             "objective": round(self.objective(), 1),
             "nurse_pref": round(self.pref_tot, 1),
@@ -697,8 +742,12 @@ class Roster:
             "cyclicity_mean_pct": round(100 * sum(cyc) / len(cyc), 1) if cyc else None,
             "cyclicity_min_pct": round(100 * min(cyc), 1) if cyc else None,
             "fully_cyclic_nurses": sum(c == 1 for c in cyc),
-            "nurses": I.n,
+            "nurses": len(used),
+            "unused_hires": I.n - len(used),
             "nurses_per_dept_type": staff,
+            "norm_deviation": self.fair_tot,
+            "hard_violations": hard,
+            "feasible": hard == 0,
         }
 
 
@@ -750,11 +799,14 @@ def vns(inst, start_x, start_a=None, floating=True, allow_transfer=True, kinds=N
 # ---------------------------------------------------------------------------
 # Aanwerven en ontslaan
 # ---------------------------------------------------------------------------
-def staff_cost(inst):
+def staff_cost(inst, r=None):
     """Loonkost van het personeel volgens contract: per verpleegkundige het gewenste
-    aantal diensten maal haar gemiddelde loon per dienst."""
+    aantal diensten maal haar gemiddelde loon per dienst. Een aanwerving die niet
+    gebruikt wordt, telt niet mee (H9)."""
     total = 0.0
     for i in range(inst.n):
+        if r is not None and not r._used(i):
+            continue
         avg = sum(inst.wage[i][d][s] for d in range(inst.days) for s in WORK) / (3 * inst.days)
         total += inst.target[i] * avg
     return total
@@ -763,7 +815,7 @@ def staff_cost(inst):
 def decision_score(inst, r, w_cost):
     """Score voor aanwerven/ontslaan: de doelfunctie plus de personeelskost
     (w_cost = strafpunten per euro)."""
-    return r.objective() + w_cost * staff_cost(inst)
+    return r.objective() + w_cost * staff_cost(inst, r)
 
 
 def _wage_row(t, days):
@@ -865,8 +917,9 @@ def hire_fire(inst, r, floating=True, allow_transfer=True, w_cost=0.25,
         for (k, t), amount in _per_dept_type(r, 1):
             if amount < fire_threshold:
                 break
+            # H8: eigen personeel wordt nooit ontslagen; alleen aanwervingen kunnen weg
             cands = [i for i in range(inst.n) if inst.dept[i] == k and inst.typ[i] == t
-                     and inst.cyclic[i][0] is not None]
+                     and inst.hire[i]]
             cands.sort(key=lambda i: -_aversion(inst, i))
             for i in cands[:fire_candidates]:
                 new_inst = _remove_nurse(inst, i)
@@ -1004,25 +1057,23 @@ def print_kpis(title, kpis):
     keys = ("objective", "shortage", "shortage_type1", "shortage_type2", "overstaffing",
             "nurse_pref", "fairness_dev", "shifts_outside_home", "float_nurses",
             "transferred_nurses", "cyclicity_mean_pct", "cyclicity_min_pct",
-            "fully_cyclic_nurses", "wage_cost", "nurses")
+            "fully_cyclic_nurses", "wage_cost", "nurses", "unused_hires",
+            "norm_deviation", "hard_violations", "feasible")
     print(f"\n{title}")
     for key in keys:
         print(f"  {key:<22} {kpis[key]}")
 
 
-def compare_staff(before_inst, after_inst):
-    """Aantal verpleegkundigen per afdeling en type, voor en na aanwerven/ontslaan."""
-    def count(inst):
-        c = [[0, 0] for _ in range(inst.K)]
-        for i in range(inst.n):
-            c[inst.dept[i]][inst.typ[i]] += 1
-        return c
-    b, a = count(before_inst), count(after_inst)
+def compare_staff(before_r, after_r):
+    """Aantal gebruikte verpleegkundigen per afdeling en type, voor en na
+    aanwerven/ontslaan. Niet-gebruikte aanwervingen tellen niet mee (H9)."""
+    b = before_r.kpis()["nurses_per_dept_type"]
+    a = after_r.kpis()["nurses_per_dept_type"]
     print("\nVerpleegkundigen per afdeling (type 1 / type 2): voor -> na aanwerven/ontslaan")
-    for k in range(before_inst.K):
+    for k in range(before_r.I.K):
         print(f"  {DEPT_NAMES[k]}: {b[k][0]:>3} / {b[k][1]:<3} -> {a[k][0]:>3} / {a[k][1]:<3}"
               f"   (verschil {a[k][0] - b[k][0]:+d} / {a[k][1] - b[k][1]:+d})")
-    print(f"  Totaal: {before_inst.n} -> {after_inst.n}")
+    print(f"  Totaal: {sum(map(sum, b))} -> {sum(map(sum, a))}")
 
 
 # ---------------------------------------------------------------------------
@@ -1046,7 +1097,8 @@ VNS_SETTINGS = dict(
 )
 HIRE_FIRE_SETTINGS = dict(
     w_cost=0.25,                 # strafpunten per euro personeelskost
-    hire_threshold=10,           # minimum tekort (diensten) om een aanwerving te proberen
+    hire_threshold=1,            # minimum tekort (diensten) om een aanwerving te proberen
+                                 # (H2/H3 zijn hard: elk tekort moet weg)
     fire_threshold=20,           # minimum overschot (diensten) om een ontslag te proberen
     fire_candidates=5,           # aantal kandidaten per (afdeling, type)
     keep_shortage=True,          # ontslag mag het tekort niet doen stijgen
@@ -1075,7 +1127,7 @@ def run_scenario(floating):
         print("  " + line)
     print_kpis(f"[{label}] Na aanwerven/ontslaan", r2.kpis())
     print("  overtredingen:", check_roster(inst2, r2.x))
-    compare_staff(inst, inst2)
+    compare_staff(r, r2)
     write_roster(r2, os.path.join(RESULTS_DIR, f"spoor2_{tag}_na_hire_fire.txt"))
     return r, r2
 
