@@ -88,6 +88,17 @@ SHIFTS_FULL_TIME = 20                  # diensten in 4 weken voor een voltijdse 
 HIRE_PREFIX = "NEW"                    # id van een aanwerving (spoor 1 en spoor 2) begint hiermee
 W_HARD = 10000.0                       # straf per overtreden dienst van H2, H3 of H4
 
+# Rekenwerk tellen (budget in rekenwerk in plaats van seconden, zie vns):
+# 1 eenheid = één geteste stap (try_move of _try_row); één DP-rij (_best_row) kost
+# ongeveer evenveel rekentijd als DP_WEIGHT geteste stappen (gemeten op dienst A).
+COUNT = {"moves": 0, "dp": 0}
+DP_WEIGHT = 600
+
+
+def work_done():
+    """Totaal rekenwerk tot nu toe, in eenheden (zie COUNT)."""
+    return COUNT["moves"] + DP_WEIGHT * COUNT["dp"]
+
 # Omzetting van spoor 1 naar deze code
 CODE_TO_SHIFT = {0: F, 1: E, 2: L, 3: N}   # spoor 1: 0 = vrij, 1..3 = dienst volgens startuur
 PREF_COLUMN = {E: 0, L: 2, N: 3, F: 4}     # voorkeuren: per dag 5 kolommen E, D, L, N, F
@@ -249,6 +260,16 @@ class Roster:
         self.kinds = list(NEIGHBOURHOODS if kinds is None else kinds)
         self._pairs = [(i, j) for i in range(inst.n) for j in range(i + 1, inst.n)
                        if inst.dept[i] == inst.dept[j]]
+        self._pairs_of = [[] for _ in range(inst.n)]       # indices van de paren met nurse i
+        for p, (i, j) in enumerate(self._pairs):
+            self._pairs_of[i].append(p)
+            self._pairs_of[j].append(p)
+        self._mixed = [p for p, (i, j) in enumerate(self._pairs)    # paren van verschillend type
+                       if inst.typ[i] != inst.typ[j]]
+        self._of_type = {t: [i for i in range(inst.n) if inst.typ[i] == t] for t in (0, 1)}
+        # Zoekgebied van de gerichte VND: None = volledige VND (alle stappen), anders
+        # (verzameling nurses, verzameling (dag, type)). Zie _focus_indices.
+        self.focus = None
         self._rebuild()
 
     def depts_for(self, i):
@@ -405,6 +426,7 @@ class Roster:
     # --- een wijziging proberen ----------------------------------------------
     def try_move(self, changes, accept=lambda delta: delta < -1e-9):
         """changes = lijst van (i, d, dienst, afdeling). True = aanvaard."""
+        COUNT["moves"] += 1
         if any(self.I.fixed[i][d] for i, d, _, _ in changes):
             return False
         before = self.objective()
@@ -415,6 +437,8 @@ class Roster:
         if (accept(self.objective() - before)
                 and all(self._ok(i, d) for i, d, _, _ in changes)
                 and all(self._changes_ok(i) for i in {c[0] for c in changes})):
+            if self.focus is not None:              # gerichte VND: zoekgebied groeit mee
+                self._grow_focus(undo)
             return True
         for i, d, s, k in reversed(undo):
             self._set(i, d, s, k)
@@ -508,6 +532,87 @@ class Roster:
                                  - abs(self.work[p] - I.target[p]))
         return delta
 
+    def _grow_focus(self, undo):
+        """Na een aanvaarde stap (undo = lijst (i, d, oude dienst, oude afdeling)):
+        - de gewijzigde nurses komen in de nurse-lijst;
+        - (dag, type) komt in de dag-lijst als de bezetting op die dag voor dat type van
+          toestand veranderde (tekort / precies genoeg / overschot) op een gewijzigde shift.
+          Alleen dan kan een stap van een andere nurse van dat type op die dag een andere
+          kost krijgen: de kost van een extra of een minder nurse op een shift hangt alleen
+          af van die toestand."""
+        I = self.I
+        net = {}
+        for i, d, s_old, k_old in undo:
+            s_new, k_new = self.x[i][d], self.a[i][d]
+            if (s_old, k_old) == (s_new, k_new) or (s_old == s_new == F):
+                continue
+            self.focus[0].add(i)
+            t = I.typ[i]
+            if s_old != F:
+                net[(k_old, d, s_old, t)] = net.get((k_old, d, s_old, t), 0) - 1
+            if s_new != F:
+                net[(k_new, d, s_new, t)] = net.get((k_new, d, s_new, t), 0) + 1
+        for (k, d, s, t), dn in net.items():
+            if dn == 0:
+                continue
+            dem = I.demand[k][d][s][t]
+            after = self.cnt[k][d][s][t]
+            before = after - dn
+            if (after > dem) - (after < dem) != (before > dem) - (before < dem):
+                self.focus[1].add((d, t))
+
+    def _focus_indices(self, kind):
+        """Gerichte VND: de nummers van alle stappen van deze soort die door het schudden
+        (en de verbeteringen daarna) een andere kost kunnen hebben, in willekeurige volgorde:
+        - stappen waarin een nurse uit de nurse-lijst meedoet (haar rij veranderde);
+        - stappen van een nurse van type t op een dag d met (d, t) in de dag-lijst (de
+          toestand van de bezetting veranderde). Een ruil tussen twee nurses van hetzelfde
+          type verandert de bezetting niet, dus daarvoor telt alleen de nurse-lijst.
+        Alle andere stappen kosten exact hetzelfde als in het vorige lokale optimum."""
+        I, P = self.I, len(self._pairs)
+        N, DT = self.focus
+        days_mixed = {d for d, _ in DT}
+        out = set()
+        if kind in (SWAP_WORK, SWAP):                       # idx = d * P + p
+            for d in days_mixed:
+                out.update(d * P + p for p in self._mixed)
+            for i in N:
+                for p in self._pairs_of[i]:
+                    out.update(d * P + p for d in range(I.days))
+        elif kind == CHANGE_WORK:                           # idx = (i * days + d) * 3 + s
+            for i in N:
+                out.update(range(i * I.days * 3, (i + 1) * I.days * 3))
+            for d, t in DT:
+                for i in self._of_type[t]:
+                    b = (i * I.days + d) * 3
+                    out.update((b, b + 1, b + 2))
+        elif kind == MOVE_OFF:                              # idx = (i * weeks + w) * 49 + pair
+            for i in N:
+                out.update(range(i * I.weeks * 49, (i + 1) * I.weeks * 49))
+            for d, t in DT:
+                w, wd = divmod(d, 7)
+                pairs = [q for q in range(49) if q // 7 == wd or q % 7 == wd]
+                for i in self._of_type[t]:
+                    b = (i * I.weeks + w) * 49
+                    out.update(b + q for q in pairs)
+        elif kind == CHANGE:                                # idx = ((i*days + d)*NS + s)*K + k
+            blk = NS * I.K
+            for i in N:
+                out.update(range(i * I.days * blk, (i + 1) * I.days * blk))
+            for d, t in DT:
+                for i in self._of_type[t]:
+                    b = (i * I.days + d) * blk
+                    out.update(range(b, b + blk))
+        elif kind == WEEKEND:                               # idx = w * P + p (za en zo)
+            for w in {d // 7 for d in days_mixed if d % 7 >= 5}:
+                out.update(w * P + p for p in self._mixed)
+            for i in N:
+                for p in self._pairs_of[i]:
+                    out.update(w * P + p for w in range(I.weeks))
+        out = list(out)
+        random.shuffle(out)
+        return out
+
     def improve(self, kind):
         """Zoek in deze buurt de eerste verbetering, in willekeurige volgorde.
         Gevonden: uitvoeren en True teruggeven (de VND begint dan opnieuw bij de
@@ -515,7 +620,9 @@ class Roster:
         if kind == DP:
             return self.dp_step()
         swaps = kind in (SWAP_WORK, SWAP, WEEKEND)
-        for idx in random_order(self._size(kind)):
+        order = (random_order(self._size(kind)) if self.focus is None
+                 else self._focus_indices(kind))
+        for idx in order:
             ch = self._move(kind, idx)
             if not ch or not self.changes_something(ch):
                 continue
@@ -569,7 +676,8 @@ class Roster:
         """Verpleegkundigen in willekeurige volgorde: de eerste die een beter rooster
         krijgt, wordt herpland en de functie stopt (True). Er wordt niet onthouden
         wie eerder al herpland werd."""
-        nurses = list(range(self.I.n))
+        nurses = (list(range(self.I.n)) if self.focus is None
+                  else sorted(self.focus[0]))               # gerichte VND: alleen de nurse-lijst
         random.shuffle(nurses)
         for i in nurses:
             plans = []
@@ -585,18 +693,22 @@ class Roster:
         return False
 
     def _try_row(self, i, changes):
+        COUNT["moves"] += 1
         before = self.objective()
         undo = [(i, d, self.x[i][d], self.a[i][d]) for _, d, _, _ in changes]
         for _, d, s, k in changes:
             self._set(i, d, s, k)
         ok = (all(self._ok(i, d) for d in range(self.I.days)) and self._changes_ok(i))
         if ok and self.objective() - before < -1e-9:
+            if self.focus is not None:              # gerichte VND: zoekgebied groeit mee
+                self._grow_focus(undo)
             return True
         for _, d, s, k in reversed(undo):
             self._set(i, d, s, k)
         return False
 
     def _best_row(self, i):
+        COUNT["dp"] += 1
         I, t, home = self.I, self.I.typ[i], self.I.dept[i]
         # 1. bijdrage van i tijdelijk uit de tellers halen
         for d in range(I.days):
@@ -754,46 +866,121 @@ class Roster:
 # ---------------------------------------------------------------------------
 # VND en VNS
 # ---------------------------------------------------------------------------
-def vnd(r, deadline=None):
+PRINT_BEST_EVERY = 60        # seconden tussen twee meldingen
+_t0 = time.time()
+_state = {"last": time.time(), "deadline": None, "best": None}
+
+
+def vnd(r, deadline=None, work_end=None):
     """Buurten in vaste volgorde. Na elke verbetering terug naar de eerste buurt.
-    Stopt ook als de deadline (tijdstip) voorbij is."""
+    Stopt als de deadline (tijdstip) voorbij is of het rekenwerk work_end bereikt.
+    Toont om de PRINT_BEST_EVERY seconden de beste score van de VNS die nu loopt."""
     j = 0
     while j < len(r.kinds):
-        if deadline is not None and time.time() > deadline:
+        now = time.time()
+        if deadline is not None and now > deadline:
             return
+        if work_end is not None and work_done() >= work_end:
+            return
+        if deadline != _state["deadline"]:          # er is een nieuwe VNS gestart
+            _state["deadline"], _state["best"] = deadline, None
+        obj = r.objective()
+        if _state["best"] is None or obj < _state["best"]:
+            _state["best"] = obj
+        if now - _state["last"] >= PRINT_BEST_EVERY:
+            _state["last"] = now
+            print(f"    [{(now - _t0) / 60:5.1f} min] beste score tot nu toe: "
+                  f"{_state['best']:.6f}", flush=True)
         j = 0 if r.improve(r.kinds[j]) else j + 1
 
 
 def vns(inst, start_x, start_a=None, floating=True, allow_transfer=True, kinds=None,
         time_limit=60, k_min=1, k_max=10, k_step=1, shake_tries_per_k=200,
-        seed=0, verbose=False):
+        seed=0, verbose=False, roster_cls=None, vnd_mode="volledig", full_every=50,
+        first_vnd=True, work_limit=None):
     """Basis-VNS. 'best' is tegelijk de huidige en de beste oplossing: er wordt
     alleen naar een strikt betere oplossing overgeschakeld.
     k_min, k_max, k_step: sterkte van het schudden (aantal willekeurige wijzigingen).
-    shake_tries_per_k: maximaal aantal pogingen per gelukte schudwijziging."""
+    shake_tries_per_k: maximaal aantal pogingen per gelukte schudwijziging.
+    roster_cls: klasse van het rooster (standaard Roster; RosterZ voor doelfunctie Z).
+    vnd_mode: "volledig" = na elk schudden een VND over alle stappen;
+              "gericht"  = na het schudden alleen de stappen rond de geschudde nurses en
+                           dagen (zoekgebied groeit mee), met om de full_every iteraties
+                           en op het einde (op het beste rooster) een volledige VND.
+    first_vnd: False = start_x is al het rooster na de eerste VND (uit de cache); de
+               tijd gaat dan volledig naar de VNS-iteraties.
+    work_limit: budget in rekenwerk (eenheden, zie COUNT) in plaats van seconden; dan
+               wordt time_limit genegeerd. Zelfde seed + zelfde budget = zelfde rooster,
+               hoe snel de computer ook is.
+    Het teruggegeven rooster heeft r.iterations (aantal keer geschud), r.full_vnds en
+    r.k_hist (per k: hoe vaak er met die sterkte geschud is)."""
+    if roster_cls is None:
+        roster_cls = Roster
+    if vnd_mode not in ("volledig", "gericht"):
+        raise ValueError(f"onbekende vnd_mode {vnd_mode}")
     random.seed(seed)
     t0 = time.time()
-    deadline = t0 + time_limit
-    r = Roster(inst, prepare_start(inst, start_x), start_a, floating, allow_transfer, kinds)
-    vnd(r, deadline)
+    w0 = work_done()
+    deadline = None if work_limit else t0 + time_limit
+    work_end = w0 + work_limit if work_limit else None
+
+    def running():
+        return work_done() < work_end if work_limit else time.time() < deadline
+
+    def stamp():
+        return f"{time.time() - t0:6.1f}s {(work_done() - w0) / 1e6:7.2f}M"
+
+    r = roster_cls(inst, prepare_start(inst, start_x), start_a, floating, allow_transfer, kinds)
+    if first_vnd:
+        vnd(r, deadline, work_end)              # de eerste VND is altijd volledig
     best = ([row[:] for row in r.x], [row[:] for row in r.a])
     best_obj = r.objective()
     if verbose:
-        print(f"{time.time() - t0:6.1f}s  na eerste VND = {best_obj:.1f}")
+        what = "na eerste VND" if first_vnd else "start (eerste VND uit cache)"
+        print(f"{stamp()}  {what} = {best_obj:.6f}")
     k = k_min
-    while time.time() < deadline:
+    it = full = 0
+    k_hist = {}
+    while running():
+        it += 1
+        focused = vnd_mode == "gericht" and it % full_every != 0
+        r.focus = (set(), set()) if focused else None       # het schudden vult het zoekgebied
+        k_hist[k] = k_hist.get(k, 0) + 1
         if r.shake(k, shake_tries_per_k) == 0:
             break                               # niets meer te schudden
-        vnd(r, deadline)
+        full += not focused
+        vnd(r, deadline, work_end)
+        r.focus = None
         if r.objective() < best_obj - 1e-9:
             best = ([row[:] for row in r.x], [row[:] for row in r.a])
             best_obj, k = r.objective(), k_min
             if verbose:
-                print(f"{time.time() - t0:6.1f}s  beste = {best_obj:.1f}")
+                print(f"{stamp()}  beste = {best_obj:.6f}")
         else:
-            r = Roster(inst, best[0], best[1], floating, allow_transfer, kinds)
+            r = roster_cls(inst, best[0], best[1], floating, allow_transfer, kinds)
             k = k + k_step if k + k_step <= k_max else k_min
-    return Roster(inst, best[0], best[1], floating, allow_transfer, kinds)
+    secs, work = time.time() - t0, work_done() - w0      # zoekfase zelf, zonder slot-VND
+    if vnd_mode == "gericht":                   # op het einde: volledige VND op het beste rooster
+        r = roster_cls(inst, best[0], best[1], floating, allow_transfer, kinds)
+        vnd(r, None)
+        full += 1
+        if r.objective() < best_obj - 1e-9:
+            best = ([row[:] for row in r.x], [row[:] for row in r.a])
+            if verbose:
+                print(f"{stamp()}  volledige VND op het einde: "
+                      f"{best_obj:.6f} -> {r.objective():.6f}")
+            best_obj = r.objective()
+    if verbose:
+        print(f"{stamp()}  einde: {it} iteraties ({vnd_mode} VND, "
+              f"{full} volledige), beste = {best_obj:.6f}")
+        print(f"        zoekfase: {work / 1e6:.2f}M rekenwerk in {secs:.0f} s "
+              f"= {work / max(secs, 1e-9) / 1000:.1f}k per s (snelheid van de computer)")
+        print(f"        k gebruikt: " + (", ".join(f"k={kk}: {n}x" for kk, n in sorted(k_hist.items()))
+                                         or "geen") + f"; hoogste k = {max(k_hist, default=0)}")
+    out = roster_cls(inst, best[0], best[1], floating, allow_transfer, kinds)
+    out.iterations, out.full_vnds, out.k_hist = it, full, k_hist
+    out.work_units, out.search_secs = work, secs
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -1025,16 +1212,18 @@ def load_spoor1(files_dir, depts=DEPT_NAMES, days=28, **instance_args):
 DAYS_NL = ["ma", "di", "wo", "do", "vr", "za", "zo"]
 
 
-def write_roster(r, path):
+def write_roster(r, path, dept_names=None):
     """Rooster leesbaar: één lijn per verpleegkundige, per thuisafdeling.
     Een dienst in een andere afdeling krijgt die afdeling erbij, bv. 'L>B'.
-    Kolom 'cyc%' = aandeel dagen gelijk aan het cyclische rooster."""
+    Kolom 'cyc%' = aandeel dagen gelijk aan het cyclische rooster.
+    dept_names: namen van de afdelingen 0..K-1 (standaard DEPT_NAMES)."""
     I = r.I
+    names = dept_names or DEPT_NAMES
     head = " ".join(f"{DAYS_NL[d % 7]}{d // 7 + 1}".ljust(4) for d in range(I.days))
     cyc = dict(r.cyclicity())
     lines = []
     for k in range(I.K):
-        lines.append(f"\n=== Afdeling {DEPT_NAMES[k]} ===")
+        lines.append(f"\n=== Afdeling {names[k]} ===")
         lines.append("id           type  #dn  wissels  cyc%  " + head)
         for i in range(I.n):
             if I.dept[i] != k:
@@ -1043,7 +1232,7 @@ def write_roster(r, path):
             for d in range(I.days):
                 s = NAMES[r.x[i][d]]
                 if r.x[i][d] != F and r.a[i][d] != k:
-                    s += ">" + DEPT_NAMES[r.a[i][d]]
+                    s += ">" + names[r.a[i][d]]
                 cells.append(s.ljust(4))
             c = f"{100 * cyc[i]:5.1f}" if i in cyc else "    -"
             lines.append(f"{I.ids[i]:<12} {I.typ[i] + 1:<5} {r.work[i]:<4} "
@@ -1087,6 +1276,8 @@ FLOAT_SETTINGS = (False, True)   # één keer zonder en één keer met floats
 ALLOW_TRANSFER = True            # zonder floats: één overplaatsing toegelaten?
 
 VNS_SETTINGS = dict(
+    vnd_mode="volledig",         # "volledig" of "gericht" (zie vns)
+    full_every=50,               # gerichte VND: om de zoveel iteraties een volledige VND
     time_limit=300,              # seconden per VNS (de VND keert na elke wijziging terug
                                  # naar de eerste buurt; dat vraagt meer tijd)
     k_min=1,                     # schudsterkte bij de start en na een verbetering
@@ -1131,38 +1322,9 @@ def run_scenario(floating):
     write_roster(r2, os.path.join(RESULTS_DIR, f"spoor2_{tag}_na_hire_fire.txt"))
     return r, r2
 
-# ---------------------------------------------------------------------------
-# Om de minuut de beste score tot nu toe tonen
-# ---------------------------------------------------------------------------
-PRINT_BEST_EVERY = 60        # seconden tussen twee meldingen
-_t0 = time.time()
-_state = {"last": time.time(), "deadline": None, "best": None}
-
-
-def vnd(r, deadline=None):
-    """Zelfde VND als hierboven, maar toont om de PRINT_BEST_EVERY seconden
-    de beste score van de VNS die nu loopt."""
-    j = 0
-    while j < len(r.kinds):
-        now = time.time()
-        if deadline is not None and now > deadline:
-            return
-        if deadline != _state["deadline"]:          # er is een nieuwe VNS gestart
-            _state["deadline"], _state["best"] = deadline, None
-        obj = r.objective()
-        if _state["best"] is None or obj < _state["best"]:
-            _state["best"] = obj
-        if now - _state["last"] >= PRINT_BEST_EVERY:
-            _state["last"] = now
-            print(f"    [{(now - _t0) / 60:5.1f} min] beste score tot nu toe: "
-                  f"{_state['best']:.0f}", flush=True)
-        j = 0 if r.improve(r.kinds[j]) else j + 1
-
 if __name__ == "__main__":
     for floating in FLOAT_SETTINGS:
         run_scenario(floating)
-
-if __name__ == "__main__":
     for naam in sorted(os.listdir(RESULTS_DIR)):
         if naam.startswith("spoor2_") and naam.endswith(".txt"):
             print(f"\n##### {naam} #####")
