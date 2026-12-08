@@ -52,6 +52,7 @@ GEBRUIK
 """
 
 import argparse
+import copy
 import os
 import re
 
@@ -87,6 +88,10 @@ FIRE_SURPLUS = False         # overschot ontslaan (True) of extra op een lijn la
                              # Standaard False: overschot gaat eerst naar een andere dienst (TRANSFER),
                              # wat dan nog overblijft, staat extra op een lijn (geen ontslagen).
 TRANSFER = True              # overschot per type eerst overplaatsen naar diensten met een tekort
+TRANSFER_KEEP = 1            # per afgevende dienst en per type: zoveel overplaatsingen MINDER dan mogelijk.
+                             # 1 = de laatst gekozen (slechtst passende) nurse blijft thuis, zodat de dienst
+                             # speling houdt voor de herstelfase van spoor 2. 0 = alles wat kan.
+                             # Ook via de opdrachtregel: --houd 0 / --houd 1
 
 REQ_WITH_BUFFER = False      # Shift_system-bestand: minimum Case C (False) of eis met buffer (True)
 
@@ -357,14 +362,32 @@ def transfer(data, patterns):
     Voorwaarden: haar tewerkstelling past in het overschot van de oude dienst (die zakt niet
     onder haar lijnen) en in het tekort van de nieuwe dienst; contractregels zijn hard.
     Bij gelijke score: hoogste tewerkstelling eerst (zo weinig mogelijk verhuizen), dan het id.
-    De nurse behoudt haar eigen voorkeuren."""
+    De nurse behoudt haar eigen voorkeuren.
+
+    TRANSFER_KEEP: eerst wordt (op een kopie) berekend hoeveel overplaatsingen er per
+    (afgevende dienst, type) mogelijk zijn; daarna worden er per (dienst, type) TRANSFER_KEEP
+    minder uitgevoerd. Wie thuisblijft, is wie het laatst gekozen zou worden (het slechtst past)."""
     if not TRANSFER:
-        return []
+        return [], None
+    if TRANSFER_KEEP > 0:
+        possible = {}
+        for _, typ, _, src, _, _ in _transfer(copy.deepcopy(data), patterns, None):
+            possible[src, typ] = possible.get((src, typ), 0) + 1
+        limit = {k: max(0, v - TRANSFER_KEEP) for k, v in possible.items()}
+        return _transfer(data, patterns, limit), possible
+    return _transfer(data, patterns, None), None
+
+
+def _transfer(data, patterns, limit):
+    """Het eigenlijke overplaatsen. limit = {(dienst, type): max aantal} of None (geen limiet)."""
     moves = []
+    count = {}
     for typ in (1, 2):
         while True:
             options = []
             for src in data:
+                if limit is not None and count.get((src, typ), 0) >= limit.get((src, typ), 0):
+                    continue
                 surplus = balance(data, src, typ)
                 if surplus <= EPS:
                     continue
@@ -388,6 +411,7 @@ def transfer(data, patterns):
             n["from"] = src
             n["text"] = (n["text"] + " " if n["text"] else "") + f"[overgeplaatst uit {src}]"
             moves.append((n["id"], typ, n["rate"], src, dst, fit))
+            count[src, typ] = count.get((src, typ), 0) + 1
     return moves
 
 
@@ -649,8 +673,13 @@ def main():
     ap.add_argument("--out", default=os.path.join(root, FILES_DIR))
     ap.add_argument("--results", default=os.path.join(root, RESULTS_DIR))
     ap.add_argument("--sheet", default=SHEET_CASE_D, help="tabblad met de lijnen van Case D")
+    ap.add_argument("--houd", type=int, default=None,
+                    help="per afgevende dienst en type zoveel overplaatsingen minder dan mogelijk "
+                         "(standaard TRANSFER_KEEP)")
     args = ap.parse_args()
     globals()["SHEET_CASE_D"] = args.sheet
+    if args.houd is not None:
+        globals()["TRANSFER_KEEP"] = args.houd
 
     if not os.path.exists(args.excel):
         raise SystemExit(f"Excel niet gevonden: {args.excel}\n"
@@ -667,10 +696,18 @@ def main():
     monthly = {}
     for d in data:
         monthly.update(read_monthly_preferences(wb, d))
-    moves = transfer(data, patterns)
+    moves, possible = transfer(data, patterns)
     for nid, typ, rate, src, dst, fit in moves:
         data[src]["out_n"] = data[src].get("out_n", 0) + 1
         data[src]["out_fte"] = data[src].get("out_fte", 0.0) + rate
+    if possible:
+        done = {}
+        for _, typ, _, src, _, _ in moves:
+            done[src, typ] = done.get((src, typ), 0) + 1
+        print(f"\nOverplaatsen met TRANSFER_KEEP = {TRANSFER_KEEP} (per afgevende dienst en type "
+              f"{TRANSFER_KEEP} minder dan mogelijk):")
+        for (src, typ), n in sorted(possible.items()):
+            print(f"  uit {src}, type {typ}: {n} mogelijk -> {done.get((src, typ), 0)} uitgevoerd")
     if moves:
         print("\nOverplaatsingen (id, type, FTE, van -> naar, strafscore op de nieuwe lijnen):")
         for nid, typ, rate, src, dst, fit in moves:
