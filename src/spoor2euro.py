@@ -22,17 +22,22 @@ Alles staat in euro per periode van 28 dagen, per dienst:
   T   ontbrekende shifts per (dag, shift, type), t.o.v. de eis uit spoor 1 (tab Dekking).
   H4  verschil tussen gewerkte shiften en 20 x FTE (moet 0 zijn).
 
+Overplaatsingen uit spoor 1: een nurse met status "overgeplaatst uit X" is eigen
+personeel van haar nieuwe dienst (telt mee in S en F) en behoudt haar eigen voorkeuren
+uit het tabblad 'Department X - Preferences' van haar oude dienst. Dit bestand leest
+daarom de voorkeuren van alle diensten, ook met de oude versie van spoor2_z.py.
+
 De buurten, het schudden, de gerichte VND en de herstelfase komen uit spoor2.py en
 spoor2_z.py; dit bestand verandert alleen de evaluatie (RosterEuro) en de rapportering.
 De cache van de herstelfase (files/herstel_dpt_X_seedS_<code>.txt) is dezelfde als in
 spoor2_z.py: de herstelfase hangt niet van de prijzen af.
 
 Gebruik (vanuit de projectmap):
-  python src/spoor2_euro.py --dept A --label basis                    # basisrun, 100M werk
-  python src/spoor2_euro.py --modus herstel --dept C --fte NEWC001=0.5 --label C_NEWC001_050
-  python src/spoor2_euro.py --dept C --fte NEWC001=0.5 --label C_NEWC001_050
-  python src/spoor2_euro.py --modus kandidaten --dept C --label basis    # welke --fte proberen?
-  python src/spoor2_euro.py --modus vergelijk --dept C --label basis,C_NEWC001_050
+  python src/spoor2euro.py --dept A --label basis                    # basisrun, 100M werk
+  python src/spoor2euro.py --modus herstel --dept C --fte NEWC001=0.5 --label C_NEWC001_050
+  python src/spoor2euro.py --dept C --fte NEWC001=0.5 --label C_NEWC001_050
+  python src/spoor2euro.py --modus kandidaten --dept C --label basis    # welke --fte proberen?
+  python src/spoor2euro.py --modus vergelijk --dept C --label basis,C_NEWC001_050
 """
 
 import argparse
@@ -66,8 +71,8 @@ SEARCH = {"vnd": "gericht", "full_every": 50, "k_max": 3, "werk": 100.0, "seed":
 @dataclass
 class EuroConfig:
     modus: str = "euro"                 # "euro" (gewone run) of "haalbaar" (herstelfase)
-    lam_N: float = 1.5                  # strategische factor nurse-pijler (S, F, Y)
-    lam_P: float = 0.8                  # strategische factor patiënt-pijler (P)
+    lam_N: float = 1.0                  # strategische factor nurse-pijler (S, F, Y)
+    lam_P: float = 1.0                  # strategische factor patiënt-pijler (P)
     lam_C: float = 1.0                  # kost = ijkpunt
     p100: float = 120.0                 # prijs van een gewerkte 100-shift
     p_scale: float = 40.0               # p(s) = p_scale * (2^((s-5)/4) - 1)
@@ -109,9 +114,41 @@ def make_config(cfg, modus="euro"):
 # ---------------------------------------------------------------------------
 # Inlezen: hergebruikt spoor2_z.load_dienst en zet de voorkeuren om naar euro
 # ---------------------------------------------------------------------------
+_READ_ONE = getattr(spoor2_z.read_preferences, "_origineel", spoor2_z.read_preferences)
+_PREFS_CACHE = {}
+
+
+def _read_all_preferences(wb, dept, days=28):
+    """Voorkeuren van ALLE diensten, opgezocht op id. Zo vindt een overgeplaatste nurse
+    (bv. 302C015 in dienst A) haar voorkeuren in het tabblad van haar oude dienst.
+    Eén keer per werkmap ingelezen (ook als spoor2_z zelf al alle diensten afloopt)."""
+    key = (id(wb), days)
+    if key not in _PREFS_CACHE:
+        prefs = {}
+        for d in "ABCD":
+            prefs.update(_READ_ONE(wb, d, days))
+        _PREFS_CACHE[key] = prefs
+    return _PREFS_CACHE[key]
+
+
+_read_all_preferences._origineel = _READ_ONE
+spoor2_z.read_preferences = _read_all_preferences       # geldt voor load_dienst hieronder
+
+
+def moved_in(dept):
+    """Ids met status 'overgeplaatst uit X' in het spoor 1-overzicht van deze dienst."""
+    nurses, _ = spoor2_z.read_spoor1(
+        os.path.join(spoor2_z.RESULTS_DIR, f"spoor1_overzicht_dpt_{dept}.xlsx"))
+    return {nid: status for nid, _, _, status, _ in nurses if status.startswith("overgeplaatst")}
+
+
 def load_dienst(dept, ez, fte=None):
     dummy = spoor2_z.ZConfig(modus="haalbaar")          # alleen om spoor2_z te laten inlezen
     inst = spoor2_z.load_dienst(dept, dummy, fte)
+    inst.moved = moved_in(dept)
+    if inst.moved:
+        print(f"  dienst {dept}: {len(inst.moved)} overgeplaatste nurse(s), eigen personeel met "
+              f"hun eigen voorkeuren: " + ", ".join(f"{k} ({v})" for k, v in sorted(inst.moved.items())))
     inst.raw = inst.pref                                 # ruwe scores (0..9, 100)
     inst.pref = [[[(ez.price(row[s]) if (s != F or ez.prijs_vrije_dag) else 0.0)
                    for s in range(NS)] for row in nurse] for nurse in inst.raw]
@@ -403,7 +440,7 @@ def run_vns(inst, seed, x):
 # KPI's
 # ---------------------------------------------------------------------------
 KPI_FIELDS = [
-    "label", "dienst", "fte_aanpassing", "nurses", "eigen", "H_personen", "H_FTE",
+    "label", "dienst", "fte_aanpassing", "nurses", "eigen", "overgeplaatst_in", "H_personen", "H_FTE",
     "Z", "Z_S", "Z_F", "Z_Y", "Z_P", "Z_C", "Z_T", "Z_H4",
     "S_euro", "F_euro", "Y_afwijkingen", "Y_pct_max", "O_w", "P_zonder_paar",
     "loon_28d", "c_H_28d", "jaarkost_totaal",
@@ -431,7 +468,8 @@ def kpi_row(r, label, secs):
     hires = [i for i in range(I.n) if I.hire[i]]
     return {
         "label": label, "dienst": I.dept_name, "fte_aanpassing": getattr(I, "fte_note", ""),
-        "nurses": I.n, "eigen": len(own), "H_personen": len(hires),
+        "nurses": I.n, "eigen": len(own), "overgeplaatst_in": len(getattr(I, "moved", {})),
+        "H_personen": len(hires),
         "H_FTE": sum(I.employment[i] for i in hires),
         "Z": r.objective(), **parts,
         "S_euro": t["S"], "F_euro": t["F"], "Y_afwijkingen": t["Y"],
@@ -503,7 +541,10 @@ SHOW = [("Z", "Z (euro / 28 d)", ",.0f"), ("Z_S", "  lam_N x S  (voorkeur)", ",.
         ("loon_28d", "loonkost / 28 d", ",.0f"), ("jaarkost_totaal", "jaarkost (loon + c_H)", ",.0f"),
         ("over_T1", "overbezetting type 1 (shiften)", ".0f"), ("over_T2", "overbezetting type 2", ".0f"),
         ("werk_M", "rekenwerk (M)", ".1f"), ("iteraties", "iteraties", ".0f"),
-        ("looptijd_s", "looptijd (s)", ".0f")]
+        ("looptijd_s", "looptijd (s)", ".0f"),
+        ("nurses", "nurses (personen)", ".0f"), ("eigen", "  eigen personeel", ".0f"),
+        ("overgeplaatst_in", "    waarvan overgeplaatst", ".0f"),
+        ("H_personen", "  aanwervingen", ".0f"), ("H_FTE", "  aanwervingen (FTE)", ".2f")]
 
 
 def print_table(title, columns):
@@ -585,9 +626,9 @@ def run_kandidaten(dept, cfg, label):
             new = e - 0.25 * s
             tag = f"{dept}_{inst.ids[i]}_{int(round(new * 100)):03d}"
             print(f"  {inst.ids[i]} -> {new:g} FTE ({5 * s} shiften minder):\n"
-                  f"    python src/spoor2_euro.py --modus herstel --dept {dept} "
+                  f"    python src/spoor2euro.py --modus herstel --dept {dept} "
                   f"--fte {inst.ids[i]}={new:g} --label {tag}\n"
-                  f"    python src/spoor2_euro.py --dept {dept} --fte {inst.ids[i]}={new:g} "
+                  f"    python src/spoor2euro.py --dept {dept} --fte {inst.ids[i]}={new:g} "
                   f"--label {tag}")
     if not found:
         print("  Geen enkele aanwerving past in de marge: de bezetting uit spoor 1 blijft.")

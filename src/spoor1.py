@@ -16,7 +16,7 @@ IDEE
   Omdat deeltijdsen minder werken dan hun lijn, zijn er meer mensen dan lijnen.
 
 INPUT  (uit de Excel van de groep)
-  - 'Case D NoBr' (SHEET_CASE_D)     : de lijnen (3 x 9h, 5-2 non-identical), de werkpatronen,
+  - 'Case D NoBreak' (SHEET_CASE_D)     : de lijnen (3 x 9h, 5-2 non-identical), de werkpatronen,
                                        de starturen van de shiften en de minimale bezetting
   - 'Department X - Nurse Char.'     : per verpleegkundige: type, tewerkstelling, cyclische voorkeur
   - 'Department X - Preferences'     : per verpleegkundige: aversie per dag en shift (28 dagen)
@@ -68,7 +68,7 @@ DATA_DIR = "data"                                # map met de Excel
 FILES_DIR = "files"                              # map waar roster.exe zijn input leest
 RESULTS_DIR = "results"                          # map voor de overzicht-Excels
 
-SHEET_CASE_D = "Case D NoBr"    # tabblad met de lijnen van Case D (vroeger: "Case D fix (2)")
+SHEET_CASE_D = "Case D NoBreak"    # tabblad met de lijnen van Case D (vroeger: "Case D fix (2)")
 SCENARIO = "3 x 9h"
 POLICY = "5-2 non-identical"
 WEEKS = 4                    # de standaardweek wordt 4 keer herhaald (28 dagen)
@@ -83,7 +83,10 @@ PEN_TYPE1_ON_TYPE2 = 3       # alleen gebruikt als TYPE1_ON_TYPE2 = True: strafp
 HIRE_CONTRACTS = [0.5, 0.75, 1.0]   # contracten voor aanwervingen (zoveel mogelijk voltijds)
 HIRE_PREF = 5                       # voorkeurscore van een aanwerving (zoals de template voorstelt)
 
-FIRE_SURPLUS = True          # overschot ontslaan (True) of extra op een lijn laten staan (False)
+FIRE_SURPLUS = False         # overschot ontslaan (True) of extra op een lijn laten staan (False).
+                             # Standaard False: overschot gaat eerst naar een andere dienst (TRANSFER),
+                             # wat dan nog overblijft, staat extra op een lijn (geen ontslagen).
+TRANSFER = True              # overschot per type eerst overplaatsen naar diensten met een tekort
 
 REQ_WITH_BUFFER = False      # Shift_system-bestand: minimum Case C (False) of eis met buffer (True)
 
@@ -167,7 +170,8 @@ def read_nurses(wb, dept):
         if isinstance(nid, str) and re.fullmatch(ID_RE, nid.strip()):
             text = str(ws.cell(r, 18).value or "").strip()
             nurses.append({"id": nid.strip(), "rate": float(ws.cell(r, 16).value), "type": int(ws.cell(r, 17).value),
-                           "text": text, "pref": parse_preference(text), "new": False})
+                           "text": text, "pref": parse_preference(text), "new": False,
+                           "home": dept, "from": None})
     return nurses
 
 
@@ -257,7 +261,8 @@ def assign_own(nurses, comps, patterns, S=None):
             if not options:
                 break
             _, _, nid, i = min(options)
-            place(nid, i, "eigen personeel")
+            place(nid, i, "eigen personeel" if free[nid].get("from") is None
+                  else f"overgeplaatst uit {free[nid]['from']}")
     return S          # wie nu nog geen lijn heeft: zie fire (stap 2b) en place_extra (stap 2c)
 
 
@@ -323,6 +328,67 @@ def fire(nurses, comps):
             n["comp"], n["score"], n["status"] = None, 0, "ontslagen"
             fired.append(n)
     return fired
+
+
+# ============================================================================
+# STAP 1b - OVERPLAATSEN TUSSEN DIENSTEN (vóór het toewijzen aan lijnen)
+# ============================================================================
+
+def balance(data, dept, typ):
+    """FTE eigen personeel van dit type - lijnen van dit type (> 0 = overschot)."""
+    comps, nurses = data[dept]["comps"], data[dept]["nurses"]
+    need = sum(c["lines"] for c in comps if c["type"] == typ)
+    have = sum(n["rate"] for n in nurses if n["type"] == typ)
+    return have - need
+
+
+def best_fit(nurse, comps, patterns):
+    """Laagste strafscore van deze nurse over de lijnen van haar eigen type in een dienst
+    (None = past nergens, bv. door een contractregel)."""
+    vals = [score(nurse, c, patterns) for c in comps if c["type"] == nurse["type"]]
+    vals = [v for v in vals if v is not None]
+    return min(vals) if vals else None
+
+
+def transfer(data, patterns):
+    """Per type: zolang een dienst een overschot heeft en een andere een tekort, gaat er een
+    nurse over. Wie gaat: het koppel (nurse uit een dienst met overschot, dienst met tekort)
+    met de laagste strafscore op de lijnen van de nieuwe dienst ('wie het best past').
+    Voorwaarden: haar tewerkstelling past in het overschot van de oude dienst (die zakt niet
+    onder haar lijnen) en in het tekort van de nieuwe dienst; contractregels zijn hard.
+    Bij gelijke score: hoogste tewerkstelling eerst (zo weinig mogelijk verhuizen), dan het id.
+    De nurse behoudt haar eigen voorkeuren."""
+    if not TRANSFER:
+        return []
+    moves = []
+    for typ in (1, 2):
+        while True:
+            options = []
+            for src in data:
+                surplus = balance(data, src, typ)
+                if surplus <= EPS:
+                    continue
+                for n in data[src]["nurses"]:
+                    if n["type"] != typ or n["rate"] > surplus + EPS:
+                        continue
+                    for dst in data:
+                        if dst == src:
+                            continue
+                        short = -balance(data, dst, typ)
+                        if short <= EPS or n["rate"] > short + EPS:
+                            continue
+                        fit = best_fit(n, data[dst]["comps"], patterns)
+                        if fit is not None:
+                            options.append((fit, -n["rate"], n["id"], src, dst, n))
+            if not options:
+                break
+            fit, _, _, src, dst, n = min(options, key=lambda o: o[:3])
+            data[src]["nurses"].remove(n)
+            data[dst]["nurses"].append(n)
+            n["from"] = src
+            n["text"] = (n["text"] + " " if n["text"] else "") + f"[overgeplaatst uit {src}]"
+            moves.append((n["id"], typ, n["rate"], src, dst, fit))
+    return moves
 
 
 # ============================================================================
@@ -499,13 +565,15 @@ def write_readable_roster(path, dept, roster, fired, comps, patterns, shifts):
             f.write("Ontslagen (staan niet in het rooster): " + ", ".join(n["id"] for n in fired) + "\n")
 
 
-def run_department(wb, dept, out_dir, overview_dir):
+def load_department(wb, dept):
     ws = wb[SHEET_CASE_D]
-    patterns = read_patterns(ws)
-    shifts = read_shifts(ws, dept)
     comps, req = read_lines(ws, dept)
-    nurses = read_nurses(wb, dept)
-    monthly = read_monthly_preferences(wb, dept)
+    return {"shifts": read_shifts(ws, dept), "comps": comps, "req": req,
+            "nurses": read_nurses(wb, dept)}
+
+
+def run_department(wb, dept, out_dir, overview_dir, d, patterns, monthly):
+    shifts, comps, req, nurses = d["shifts"], d["comps"], d["req"], d["nurses"]
 
     S = assign_own(nurses, comps, patterns)      # stap 2: iedereen die past, krijgt een vrije lijn
     fired = fire(nurses, comps)                  # stap 2b: overschot ontslaan
@@ -527,11 +595,16 @@ def run_department(wb, dept, out_dir, overview_dir):
     have_1 = sum(n["rate"] for n in nurses if n["type"] == 1)
     have_2 = sum(n["rate"] for n in nurses if n["type"] == 2)
     need_1 = sum(c["lines"] for c in comps if c["type"] == 1)
+    moved_in = [n for n in nurses if n.get("from")]
     summary = [
         ["Afdeling", dept],
+        ["Overgeplaatst naar deze dienst (personen)", len(moved_in)],
+        ["Overgeplaatst naar deze dienst (FTE)", sum(n["rate"] for n in moved_in)],
+        ["Overgeplaatst uit deze dienst (personen)", d.get("out_n", 0)],
+        ["Overgeplaatst uit deze dienst (FTE)", d.get("out_fte", 0.0)],
         ["Lijnen uit Case D (= FTE nodig)", need],
         ["   waarvan type I", sum(c["lines"] for c in comps if c["type"] == 1)],
-        ["Eigen personeel (personen)", len(nurses)],
+        ["Eigen personeel na overplaatsing (personen)", len(nurses)],
         ["Eigen personeel (FTE)", have],
         ["Tekort (FTE; negatief = overschot)", need - have],
         ["   tekort type I (FTE)", need_1 - have_1],
@@ -587,7 +660,28 @@ def main():
         raise SystemExit(f"Tabblad '{SHEET_CASE_D}' ontbreekt in {args.excel}. Is dit de juiste versie van de Excel?")
     os.makedirs(args.results, exist_ok=True)
 
-    results = {d: run_department(wb, d, args.out, args.results) for d in args.dept.upper()}
+    patterns = read_patterns(wb[SHEET_CASE_D])
+    depts_run = args.dept.upper()
+    # overplaatsen kan alleen als alle diensten samen bekeken worden
+    data = {d: load_department(wb, d) for d in (DEPARTMENTS if TRANSFER else depts_run)}
+    monthly = {}
+    for d in data:
+        monthly.update(read_monthly_preferences(wb, d))
+    moves = transfer(data, patterns)
+    for nid, typ, rate, src, dst, fit in moves:
+        data[src]["out_n"] = data[src].get("out_n", 0) + 1
+        data[src]["out_fte"] = data[src].get("out_fte", 0.0) + rate
+    if moves:
+        print("\nOverplaatsingen (id, type, FTE, van -> naar, strafscore op de nieuwe lijnen):")
+        for nid, typ, rate, src, dst, fit in moves:
+            print(f"  {nid}  type {typ}  {rate:g} FTE  {src} -> {dst}  (strafscore {fit})")
+    elif TRANSFER:
+        print("\nGeen overplaatsingen mogelijk (geen overschot dat in een tekort past).")
+    if TRANSFER and depts_run != DEPARTMENTS:
+        print(f"LET OP: alleen {depts_run} wordt weggeschreven; de overplaatsingen zijn berekend "
+              f"over alle diensten. Draai alle diensten om consistente bestanden te krijgen.")
+    results = {d: run_department(wb, d, args.out, args.results, data[d], patterns, monthly)
+               for d in depts_run}
 
     depts = list(results)
     w = 2 + max(len(str(v)) for d in depts for _, v in results[d])   # kolombreedte
