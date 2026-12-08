@@ -97,8 +97,17 @@ class EuroConfig:
 
 
 def load_config(path):
-    with open(path) as f:
-        return json.load(f)
+    if not os.path.exists(path):
+        raise SystemExit(f"config niet gevonden: {path}")
+    with open(path, encoding="utf-8-sig") as f:
+        text = f.read()
+    if not text.strip():
+        raise SystemExit(f"{path} is leeg: vul het met de parameters (zie EuroConfig)")
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as e:
+        raise SystemExit(f"{path} is geen geldige JSON (regel {e.lineno}, kolom {e.colno}): "
+                         f"{e.msg}. JSON kent geen commentaar (# of //) en schrijft false/true klein.")
 
 
 def make_config(cfg, modus="euro"):
@@ -504,9 +513,11 @@ def write_kpis(dept, row):
     os.makedirs(FILES_DIR, exist_ok=True)
     if os.path.exists(path):
         with open(path, newline="") as f:
-            if f.readline().strip().split(";") != KPI_FIELDS:
-                old = path.replace(".csv", f"_oud_{time.strftime('%Y%m%d_%H%M%S')}.csv")
-                os.rename(path, old)
+            header = f.readline().strip().split(";")
+        if header != KPI_FIELDS:                # bestand is hier al gesloten (nodig op Windows)
+            old = path.replace(".csv", f"_oud_{time.strftime('%Y%m%d_%H%M%S')}.csv")
+            os.rename(path, old)
+            print(f"  (oude KPI-csv met andere kolommen hernoemd naar {os.path.basename(old)})")
     new = not os.path.exists(path)
     with open(path, "a", newline="") as f:
         w = csv.DictWriter(f, fieldnames=KPI_FIELDS, delimiter=";")
