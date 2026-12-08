@@ -1,0 +1,6 @@
+# C:\Users\Eigenaar\AppData\Local\Programs\Python\Python310\python.exe -u -X utf8 src\spoor2_z.py --modus payoffS --dept A --werk 100 --kmax 3 --seed 1
+# gestart 2026-12-07 23:39:50
+Traceback (most recent call last):
+  File "c:\Users\Eigenaar\Desktop\Groepswerk\DecisionMaking\src\spoor2_z.py", line 83, in <module>
+    import openpyxl
+ModuleNotFoundError: No module named 'openpyxl'

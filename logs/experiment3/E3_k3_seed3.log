@@ -1,0 +1,260 @@
+# C:\Users\Eigenaar\AppData\Local\Programs\Python\Python313\python.exe -u -X utf8 src\spoor2_z.py --modus payoffS --dept A --werk 100 --kmax 3 --seed 3
+# gestart 2026-12-07 23:43:37
+Zoeken: gericht VND, k_max = 3, budget 100M rekenwerk, volledige VND om de 50 iteraties
+C:\Users\Eigenaar\AppData\Local\Programs\Python\Python313\Lib\site-packages\openpyxl\worksheet\_reader.py:329: UserWarning: Data Validation extension is not supported and will be removed
+  warn(msg)
+  herstelfase: rooster uit herstel_dpt_A_seed3_f04c4c99.txt
+
+=== Dienst A: payoffS (alleen voorkeur, budget 100M rekenwerk) ===
+  eerste VND: rooster uit vndstart_dpt_A_seed3_63826973.txt (berekend in 143.6 s, score 0.863221)
+   0.0s    0.00M  start (eerste VND uit cache) = 0.863221
+    [  1.0 min] beste score tot nu toe: 0.863221
+ 116.0s    1.45M  beste = 0.792582
+    [  2.0 min] beste score tot nu toe: 0.792582
+ 123.0s    1.56M  beste = 0.780557
+    [  3.0 min] beste score tot nu toe: 0.780557
+ 199.3s    2.53M  beste = 0.735614
+ 215.8s    2.81M  beste = 0.731086
+ 228.9s    3.01M  beste = 0.727039
+    [  4.0 min] beste score tot nu toe: 0.726986
+ 238.2s    3.15M  beste = 0.726986
+ 279.2s    3.61M  beste = 0.710363
+ 284.0s    3.66M  beste = 0.705919
+ 297.5s    3.84M  beste = 0.697834
+    [  5.0 min] beste score tot nu toe: 0.697834
+ 319.5s    4.19M  beste = 0.678780
+ 346.4s    4.55M  beste = 0.662901
+    [  6.0 min] beste score tot nu toe: 0.662901
+ 371.8s    4.90M  beste = 0.659137
+ 381.6s    5.03M  beste = 0.658954
+ 408.0s    5.39M  beste = 0.658736
+ 410.4s    5.42M  beste = 0.658546
+    [  7.0 min] beste score tot nu toe: 0.658546
+ 439.3s    5.80M  beste = 0.642041
+ 451.8s    5.96M  beste = 0.637768
+ 465.1s    6.14M  beste = 0.630208
+    [  8.0 min] beste score tot nu toe: 0.630208
+    [  9.0 min] beste score tot nu toe: 0.611082
+ 552.4s    7.19M  beste = 0.610783
+ 569.5s    7.42M  beste = 0.610492
+ 584.0s    7.60M  beste = 0.610410
+    [ 10.1 min] beste score tot nu toe: 0.610410
+ 611.9s    7.95M  beste = 0.605996
+ 621.0s    8.10M  beste = 0.602203
+ 637.4s    8.37M  beste = 0.598431
+    [ 11.1 min] beste score tot nu toe: 0.598431
+ 689.4s    9.19M  beste = 0.598236
+ 691.6s    9.24M  beste = 0.598025
+ 719.0s    9.74M  beste = 0.589671
+    [ 12.1 min] beste score tot nu toe: 0.589671
+ 740.9s   10.26M  beste = 0.589121
+ 742.5s   10.30M  beste = 0.589111
+ 748.8s   10.45M  beste = 0.588987
+ 754.9s   10.59M  beste = 0.588793
+ 758.5s   10.68M  beste = 0.588262
+ 760.1s   10.72M  beste = 0.588087
+ 762.9s   10.78M  beste = 0.584116
+ 772.6s   11.01M  beste = 0.575641
+    [ 13.1 min] beste score tot nu toe: 0.572223
+ 791.8s   11.46M  beste = 0.567666
+ 798.0s   11.61M  beste = 0.563843
+ 798.6s   11.63M  beste = 0.563831
+ 804.1s   11.75M  beste = 0.563752
+ 807.5s   11.83M  beste = 0.563709
+ 830.5s   12.38M  beste = 0.555957
+ 839.0s   12.58M  beste = 0.551167
+ 840.4s   12.62M  beste = 0.550915
+    [ 14.1 min] beste score tot nu toe: 0.550915
+ 841.8s   12.65M  beste = 0.550887
+ 858.0s   13.04M  beste = 0.535150
+ 886.6s   13.70M  beste = 0.535104
+ 896.9s   13.95M  beste = 0.531178
+ 899.7s   14.02M  beste = 0.530903
+    [ 15.1 min] beste score tot nu toe: 0.530903
+ 920.2s   14.53M  beste = 0.522738
+ 929.7s   14.76M  beste = 0.518829
+ 946.1s   15.15M  beste = 0.518419
+ 950.7s   15.26M  beste = 0.518356
+ 954.3s   15.35M  beste = 0.518221
+ 960.1s   15.48M  beste = 0.517920
+    [ 16.1 min] beste score tot nu toe: 0.517920
+ 984.9s   16.06M  beste = 0.517470
+1009.0s   16.63M  beste = 0.513632
+1014.8s   16.77M  beste = 0.513597
+1015.7s   16.79M  beste = 0.509856
+    [ 17.1 min] beste score tot nu toe: 0.509620
+1024.1s   16.99M  beste = 0.509588
+1035.2s   17.26M  beste = 0.509551
+1043.2s   17.45M  beste = 0.509375
+1054.0s   17.70M  beste = 0.509207
+1057.7s   17.80M  beste = 0.509149
+1065.8s   17.99M  beste = 0.505205
+    [ 18.1 min] beste score tot nu toe: 0.505205
+1093.2s   18.65M  beste = 0.505195
+1123.0s   19.40M  beste = 0.505111
+1133.9s   19.65M  beste = 0.505090
+    [ 19.1 min] beste score tot nu toe: 0.505090
+1167.7s   20.46M  beste = 0.501569
+1169.3s   20.50M  beste = 0.501545
+1183.7s   20.83M  beste = 0.501507
+1187.3s   20.92M  beste = 0.501343
+    [ 20.1 min] beste score tot nu toe: 0.501343
+1213.9s   21.55M  beste = 0.501323
+1225.7s   21.80M  beste = 0.501317
+1232.5s   21.96M  beste = 0.501260
+1238.7s   22.12M  beste = 0.501042
+1246.0s   22.28M  beste = 0.501017
+1258.5s   22.57M  beste = 0.501007
+    [ 21.1 min] beste score tot nu toe: 0.501007
+1273.3s   22.93M  beste = 0.501004
+1286.0s   23.24M  beste = 0.500625
+1298.8s   23.56M  beste = 0.500599
+1316.6s   23.97M  beste = 0.500566
+1321.2s   24.09M  beste = 0.500546
+    [ 22.1 min] beste score tot nu toe: 0.500546
+1335.8s   24.44M  beste = 0.500425
+1343.8s   24.63M  beste = 0.500406
+1354.7s   24.89M  beste = 0.500358
+1375.3s   25.38M  beste = 0.500357
+    [ 23.1 min] beste score tot nu toe: 0.500357
+1385.6s   25.63M  beste = 0.500353
+1386.1s   25.64M  beste = 0.496590
+1388.9s   25.71M  beste = 0.496580
+1402.2s   26.03M  beste = 0.496549
+1403.1s   26.05M  beste = 0.496531
+1433.0s   26.78M  beste = 0.496525
+1434.0s   26.80M  beste = 0.496484
+    [ 24.1 min] beste score tot nu toe: 0.496484
+1468.2s   27.62M  beste = 0.492661
+1490.1s   28.14M  beste = 0.492657
+1500.9s   28.40M  beste = 0.484984
+1502.1s   28.43M  beste = 0.484925
+    [ 25.1 min] beste score tot nu toe: 0.484925
+1536.4s   29.27M  beste = 0.484738
+1538.3s   29.32M  beste = 0.484715
+1556.7s   29.75M  beste = 0.480394
+    [ 26.1 min] beste score tot nu toe: 0.480394
+    [ 27.1 min] beste score tot nu toe: 0.480390
+1623.8s   31.37M  beste = 0.480390
+1637.6s   31.70M  beste = 0.480386
+1675.6s   32.63M  beste = 0.480184
+    [ 28.1 min] beste score tot nu toe: 0.480184
+1692.4s   33.02M  beste = 0.476074
+    [ 29.1 min] beste score tot nu toe: 0.476074
+1791.0s   35.41M  beste = 0.472837
+1800.5s   35.64M  beste = 0.472717
+    [ 30.1 min] beste score tot nu toe: 0.472717
+1820.3s   36.09M  beste = 0.472683
+1844.1s   36.65M  beste = 0.472185
+    [ 31.1 min] beste score tot nu toe: 0.472185
+1899.0s   37.97M  beste = 0.472179
+1908.3s   38.19M  beste = 0.468236
+    [ 32.1 min] beste score tot nu toe: 0.468236
+    [ 33.1 min] beste score tot nu toe: 0.468236
+1990.7s   40.16M  beste = 0.468216
+2037.2s   41.28M  beste = 0.468197
+    [ 34.1 min] beste score tot nu toe: 0.468197
+2061.0s   41.85M  beste = 0.468144
+2080.4s   42.32M  beste = 0.468140
+    [ 35.1 min] beste score tot nu toe: 0.468140
+2123.5s   43.37M  beste = 0.467899
+    [ 36.1 min] beste score tot nu toe: 0.467899
+    [ 37.1 min] beste score tot nu toe: 0.467899
+2227.6s   45.88M  beste = 0.467881
+    [ 38.1 min] beste score tot nu toe: 0.467881
+2295.6s   47.54M  beste = 0.464605
+2320.4s   48.14M  beste = 0.460777
+    [ 39.1 min] beste score tot nu toe: 0.460777
+2372.2s   49.38M  beste = 0.460769
+    [ 40.1 min] beste score tot nu toe: 0.460769
+2441.1s   51.00M  beste = 0.460760
+2462.1s   51.51M  beste = 0.460731
+    [ 41.1 min] beste score tot nu toe: 0.460731
+2500.9s   52.44M  beste = 0.460713
+2506.0s   52.56M  beste = 0.456953
+2522.1s   52.88M  beste = 0.456852
+    [ 42.1 min] beste score tot nu toe: 0.456852
+    [ 43.1 min] beste score tot nu toe: 0.456852
+2590.6s   54.54M  beste = 0.456848
+    [ 44.1 min] beste score tot nu toe: 0.456848
+2657.8s   56.13M  beste = 0.456815
+2694.5s   57.02M  beste = 0.456709
+2696.0s   57.05M  beste = 0.456706
+    [ 45.1 min] beste score tot nu toe: 0.456706
+2721.2s   57.67M  beste = 0.456657
+2725.3s   57.77M  beste = 0.456657
+2730.0s   57.88M  beste = 0.456574
+2740.0s   58.13M  beste = 0.456564
+    [ 46.1 min] beste score tot nu toe: 0.453143
+2766.6s   58.76M  beste = 0.453143
+    [ 47.1 min] beste score tot nu toe: 0.453143
+2848.9s   60.73M  beste = 0.453142
+    [ 48.1 min] beste score tot nu toe: 0.453142
+2918.0s   62.40M  beste = 0.453018
+    [ 49.2 min] beste score tot nu toe: 0.453018
+    [ 50.2 min] beste score tot nu toe: 0.453018
+3012.8s   64.69M  beste = 0.453005
+    [ 51.2 min] beste score tot nu toe: 0.453005
+3112.6s   67.05M  beste = 0.452940
+    [ 52.2 min] beste score tot nu toe: 0.452940
+3135.8s   67.62M  beste = 0.452923
+3154.2s   68.06M  beste = 0.452884
+3180.1s   68.69M  beste = 0.452838
+    [ 53.2 min] beste score tot nu toe: 0.452838
+3217.1s   69.59M  beste = 0.452788
+    [ 54.2 min] beste score tot nu toe: 0.452788
+    [ 55.2 min] beste score tot nu toe: 0.452788
+3335.0s   72.45M  beste = 0.452646
+3342.2s   72.62M  beste = 0.452632
+3353.9s   72.91M  beste = 0.452606
+    [ 56.2 min] beste score tot nu toe: 0.452606
+3427.3s   74.68M  beste = 0.452514
+    [ 57.2 min] beste score tot nu toe: 0.452514
+3444.9s   75.11M  beste = 0.452369
+    [ 58.2 min] beste score tot nu toe: 0.452369
+    [ 59.2 min] beste score tot nu toe: 0.452369
+3566.3s   78.04M  beste = 0.452369
+3597.6s   78.80M  beste = 0.452352
+    [ 60.2 min] beste score tot nu toe: 0.452352
+3648.2s   79.96M  beste = 0.452337
+    [ 61.2 min] beste score tot nu toe: 0.452337
+3687.2s   80.88M  beste = 0.452256
+    [ 62.2 min] beste score tot nu toe: 0.452256
+3766.2s   82.77M  beste = 0.452237
+3775.8s   83.00M  beste = 0.452223
+3777.1s   83.03M  beste = 0.452180
+3778.4s   83.06M  beste = 0.452176
+    [ 63.2 min] beste score tot nu toe: 0.452176
+3822.7s   84.12M  beste = 0.452163
+    [ 64.2 min] beste score tot nu toe: 0.452163
+    [ 65.2 min] beste score tot nu toe: 0.452163
+3930.9s   86.73M  beste = 0.452098
+3961.7s   87.45M  beste = 0.452084
+    [ 66.2 min] beste score tot nu toe: 0.452084
+3995.0s   88.25M  beste = 0.452081
+    [ 67.2 min] beste score tot nu toe: 0.452081
+4034.8s   89.20M  beste = 0.452078
+4035.7s   89.22M  beste = 0.452060
+4081.3s   90.32M  beste = 0.452053
+    [ 68.2 min] beste score tot nu toe: 0.452053
+4130.1s   91.50M  beste = 0.452020
+    [ 69.2 min] beste score tot nu toe: 0.452020
+4172.3s   92.52M  beste = 0.451954
+4201.2s   93.22M  beste = 0.451938
+    [ 70.2 min] beste score tot nu toe: 0.451938
+4213.0s   93.51M  beste = 0.448581
+4216.3s   93.56M  beste = 0.448573
+4240.4s   94.13M  beste = 0.448537
+4246.5s   94.27M  beste = 0.448537
+4254.6s   94.47M  beste = 0.448350
+4255.4s   94.49M  beste = 0.448343
+    [ 71.2 min] beste score tot nu toe: 0.448343
+    [ 72.2 min] beste score tot nu toe: 0.448343
+4354.8s   96.87M  beste = 0.448339
+4374.6s   97.36M  beste = 0.448251
+    [ 73.2 min] beste score tot nu toe: 0.448251
+    [ 74.2 min] beste score tot nu toe: 0.448251
+4488.6s  100.09M  einde: 1163 iteraties (gericht VND, 24 volledige), beste = 0.448251
+        zoekfase: 100.00M rekenwerk in 4485 s = 22.3k per s (snelheid van de computer)
+        k gebruikt: k=1: 454x, k=2: 385x, k=3: 324x; hoogste k = 3
+  S = 11243.0   F = 2572.5   Y = 350.0   P = 0.4269   C = 153453.6   T = 0   H4 = 0

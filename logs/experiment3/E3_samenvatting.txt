@@ -1,0 +1,50 @@
+EXPERIMENT 3 - run length en controle k_max
+Regel: run length = kleinste budget b waarna 10M extra (blijvend) minder dan 0.5% van de totale winst (0M -> 100M) oplevert.
+
+1. Per run (score = payoffS, lager is beter; S = ruwe voorkeur na de slot-VND)
+  run                0M      25M      50M      75M     100M   winst  laatste 10M        S  iter.   k/s   min  k-gebruik
+  k3 seed 1      0.8056   0.4625   0.4494   0.4345   0.4300  0.3756        0.08%    11126   1240    22    75  k=1: 472x, k=2: 418x, k=3: 350x
+  k3 seed 2      0.8063   0.4735   0.4498   0.4459   0.4422  0.3642        0.99%    11245   1264    22    75  k=1: 479x, k=2: 423x, k=3: 362x
+  k3 seed 3      0.8632   0.5004   0.4608   0.4525   0.4483  0.4150        0.92%    11243   1163    22    75  k=1: 454x, k=2: 385x, k=3: 324x
+
+2. Gemiddelde curve per k_max: winst van de volgende 10M (in % van de totale winst)
+  budget      k3 score   k3 winst%
+      0M       0.8250      72.31 
+      5M       0.6291      32.69 
+     10M       0.5467      15.18 
+     15M       0.5033       6.36 
+     20M       0.4883       4.91 
+     25M       0.4788       4.17 
+     30M       0.4694       3.14 
+     35M       0.4627       1.81 
+     40M       0.4573       1.04 
+     45M       0.4557       1.61 
+     50M       0.4533       1.96 
+     55M       0.4495       1.00 
+     60M       0.4458       0.04*
+     65M       0.4457       0.36*
+     70M       0.4456       0.38*
+     75M       0.4443       0.08*
+     80M       0.4442       0.37*
+     85M       0.4440       0.67 
+     90M       0.4427       0.67 
+  (* = onder de drempel van 0.5%; seeds per k_max: k3: 3)
+
+3. Run length
+  k_max = 3: totale winst 0.3849 score (≈ 9,801 punten S); de drempel 0.5% = 0.00192 score (≈ 49 punten S) per 10M
+  k_max = 3: NIET GEHAALD binnen 100M: ook de laatste 10M levert nog >= 0.5% op. 100M is te kort om de run length te bepalen.
+
+4. Houdt de keuze stand? (beslisregel E2c, voorrang voor k_max = 3)
+  Alleen k_max = 3 afgewerkt: geen vergelijking tussen k_max-waarden.
+
+5. Conclusie
+  k_max = 3; run length NIET bepaald: 100M is niet genoeg (zie 3).
+
+6. Controle tegen E2c (met de hand): zelfde seed en k_max = tot 50M exact dezelfde berekening.
+   Open de E2c-log met dezelfde k_max en seed: de startscore en de laatste regel 'beste = ...' vóór 50M moeten gelijk zijn.
+  k3 seed 1: start = 0.805598;  laatste verbetering vóór 50M: beste = 0.449355 bij 49.28M
+  k3 seed 2: start = 0.806315;  laatste verbetering vóór 50M: beste = 0.449794 bij 48.03M
+  k3 seed 3: start = 0.863221;  laatste verbetering vóór 50M: beste = 0.460769 bij 49.38M
+
+csv: logs\experiment3\E3_verloop.csv (decimale komma, ; als scheidingsteken: opent zo in Excel)
+figuur: logs\experiment3\E3_verloop.png
