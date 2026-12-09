@@ -1,0 +1,259 @@
+Zoeken: gericht VND, k_max = 3, budget 100M rekenwerk, seed 3
+C:\Users\elisa\AppData\Local\Programs\Python\Python313\Lib\site-packages\openpyxl\worksheet\_reader.py:329: UserWarning: Data Validation extension is not supported and will be removed
+  warn(msg)
+  herstelfase: rooster uit herstel_dpt_B_seed3_2c1ce4a9.txt
+
+=== Dienst B: Z in euro, budget 100M rekenwerk ===
+    [  1.0 min] beste score tot nu toe: 124326.624069
+    [  2.0 min] beste score tot nu toe: 122419.223950
+  eerste VND: 170 s, Z = € 121,223 (bewaard)
+   0.0s    0.00M  start (eerste VND uit cache) = 121222.944194
+    [  3.0 min] beste score tot nu toe: 121222.944194
+  29.9s    0.24M  beste = 121154.862404
+    [  4.0 min] beste score tot nu toe: 121154.862404
+  72.1s    0.56M  beste = 120891.272607
+  85.3s    0.67M  beste = 120829.827668
+    [  5.0 min] beste score tot nu toe: 120829.827668
+ 136.3s    1.09M  beste = 120809.207313
+ 141.3s    1.14M  beste = 120772.789203
+ 152.5s    1.23M  beste = 120257.478936
+ 178.3s    1.44M  beste = 120236.939563
+ 180.2s    1.46M  beste = 120151.309885
+    [  6.0 min] beste score tot nu toe: 120151.309885
+ 182.4s    1.47M  beste = 120100.444914
+ 189.1s    1.53M  beste = 119861.973694
+ 226.8s    1.84M  beste = 119693.764104
+    [  7.0 min] beste score tot nu toe: 119693.764104
+ 251.1s    2.03M  beste = 119488.164976
+    [  8.0 min] beste score tot nu toe: 119488.164976
+ 306.8s    2.47M  beste = 119464.095778
+ 320.9s    2.58M  beste = 119287.025042
+    [  9.0 min] beste score tot nu toe: 119287.025042
+ 387.4s    3.11M  beste = 119107.856171
+ 415.2s    3.35M  beste = 119002.152152
+    [ 10.0 min] beste score tot nu toe: 119002.152152
+ 434.8s    3.52M  beste = 118961.802886
+ 476.4s    3.84M  beste = 118821.904517
+ 479.9s    3.87M  beste = 118730.810557
+    [ 11.0 min] beste score tot nu toe: 118730.810557
+ 488.3s    3.94M  beste = 118641.952357
+ 505.7s    4.09M  beste = 118627.105043
+ 514.5s    4.15M  beste = 118472.922655
+ 532.0s    4.30M  beste = 118382.667943
+ 538.8s    4.35M  beste = 118371.455544
+    [ 12.1 min] beste score tot nu toe: 118371.455544
+    [ 13.1 min] beste score tot nu toe: 118371.455544
+ 619.7s    5.07M  beste = 118188.940225
+ 636.8s    5.23M  beste = 118177.943479
+    [ 14.1 min] beste score tot nu toe: 118177.943479
+ 703.9s    5.86M  beste = 118146.861268
+    [ 15.1 min] beste score tot nu toe: 118146.861268
+ 756.4s    6.40M  beste = 118070.380152
+    [ 16.1 min] beste score tot nu toe: 118070.380152
+    [ 17.1 min] beste score tot nu toe: 118070.380152
+    [ 18.1 min] beste score tot nu toe: 118070.380152
+    [ 19.1 min] beste score tot nu toe: 118070.380152
+1022.2s    9.60M  beste = 117966.421278
+    [ 20.1 min] beste score tot nu toe: 117966.421278
+    [ 21.1 min] beste score tot nu toe: 117966.421278
+1089.5s   10.47M  beste = 117945.189107
+    [ 22.1 min] beste score tot nu toe: 117945.189107
+    [ 23.1 min] beste score tot nu toe: 117945.189107
+    [ 24.1 min] beste score tot nu toe: 117945.189107
+    [ 25.1 min] beste score tot nu toe: 117945.189107
+1359.3s   14.08M  beste = 117906.644733
+    [ 26.1 min] beste score tot nu toe: 117906.644733
+1393.5s   14.54M  beste = 117904.038747
+1441.7s   15.19M  beste = 117851.739397
+    [ 27.1 min] beste score tot nu toe: 117851.739397
+1472.3s   15.61M  beste = 117847.099397
+    [ 28.1 min] beste score tot nu toe: 117847.099397
+    [ 29.1 min] beste score tot nu toe: 117847.099397
+    [ 30.1 min] beste score tot nu toe: 117847.099397
+    [ 31.1 min] beste score tot nu toe: 117847.099397
+    [ 32.1 min] beste score tot nu toe: 117847.099397
+1748.0s   19.23M  beste = 117812.400701
+1775.2s   19.60M  beste = 117812.143057
+    [ 33.1 min] beste score tot nu toe: 117812.143057
+    [ 34.1 min] beste score tot nu toe: 117812.143057
+    [ 35.1 min] beste score tot nu toe: 117812.143057
+1964.0s   22.12M  beste = 117761.946779
+    [ 36.1 min] beste score tot nu toe: 117761.946779
+1996.6s   22.55M  beste = 117736.223961
+2000.7s   22.60M  beste = 117730.428623
+2010.4s   22.73M  beste = 117729.321264
+2027.0s   22.95M  beste = 117723.744019
+    [ 37.1 min] beste score tot nu toe: 117723.744019
+    [ 38.1 min] beste score tot nu toe: 117723.744019
+2138.2s   24.44M  beste = 117712.347537
+2145.3s   24.54M  beste = 117703.678026
+    [ 39.1 min] beste score tot nu toe: 117703.678026
+2177.7s   24.98M  beste = 117649.611782
+2223.5s   25.60M  beste = 117612.703901
+    [ 40.1 min] beste score tot nu toe: 117612.703901
+2259.6s   26.07M  beste = 117608.912563
+    [ 41.1 min] beste score tot nu toe: 117608.912563
+    [ 42.1 min] beste score tot nu toe: 117608.912563
+2350.7s   27.29M  beste = 117529.182089
+    [ 43.1 min] beste score tot nu toe: 117529.182089
+    [ 44.1 min] beste score tot nu toe: 117529.182089
+2524.0s   29.60M  beste = 117512.600666
+    [ 45.1 min] beste score tot nu toe: 117512.600666
+    [ 46.1 min] beste score tot nu toe: 117512.600666
+2592.4s   30.52M  beste = 117469.610626
+2595.2s   30.56M  beste = 117440.453103
+2597.8s   30.59M  beste = 117375.463426
+2627.1s   30.97M  beste = 117365.023466
+2631.6s   31.03M  beste = 117358.455770
+    [ 47.1 min] beste score tot nu toe: 117358.455770
+    [ 48.1 min] beste score tot nu toe: 117358.455770
+2760.9s   32.68M  beste = 117255.523364
+    [ 49.1 min] beste score tot nu toe: 117255.523364
+    [ 50.1 min] beste score tot nu toe: 117255.523364
+2837.2s   33.71M  beste = 117235.311887
+    [ 51.1 min] beste score tot nu toe: 117235.311887
+    [ 52.1 min] beste score tot nu toe: 117235.311887
+2990.7s   35.74M  beste = 117194.031887
+    [ 53.1 min] beste score tot nu toe: 117194.031887
+3035.4s   36.34M  beste = 117154.472499
+    [ 54.1 min] beste score tot nu toe: 117154.472499
+    [ 55.1 min] beste score tot nu toe: 117154.472499
+3135.9s   37.57M  beste = 117152.265887
+    [ 56.1 min] beste score tot nu toe: 117152.265887
+    [ 57.1 min] beste score tot nu toe: 117152.265887
+3274.8s   39.40M  beste = 117149.496513
+    [ 58.1 min] beste score tot nu toe: 117149.496513
+3326.2s   40.11M  beste = 117127.702418
+    [ 59.1 min] beste score tot nu toe: 117127.702418
+3421.0s   41.35M  beste = 117088.260846
+    [ 60.1 min] beste score tot nu toe: 117088.260846
+    [ 61.1 min] beste score tot nu toe: 117088.260846
+    [ 62.1 min] beste score tot nu toe: 117088.260846
+3599.6s   43.67M  beste = 117071.948377
+    [ 63.1 min] beste score tot nu toe: 117071.948377
+    [ 64.1 min] beste score tot nu toe: 117071.948377
+    [ 65.1 min] beste score tot nu toe: 117071.948377
+    [ 66.2 min] beste score tot nu toe: 117071.948377
+    [ 67.2 min] beste score tot nu toe: 117071.948377
+3882.3s   47.10M  beste = 117064.295615
+    [ 68.2 min] beste score tot nu toe: 117064.295615
+    [ 69.2 min] beste score tot nu toe: 117064.295615
+    [ 70.2 min] beste score tot nu toe: 117064.295615
+4033.3s   49.11M  beste = 117040.369032
+    [ 71.2 min] beste score tot nu toe: 117040.369032
+    [ 72.2 min] beste score tot nu toe: 117040.369032
+    [ 73.2 min] beste score tot nu toe: 117040.369032
+4212.9s   51.28M  beste = 117016.633590
+4256.5s   51.86M  beste = 116958.092121
+4268.4s   52.01M  beste = 116946.382444
+    [ 74.2 min] beste score tot nu toe: 116946.382444
+    [ 75.2 min] beste score tot nu toe: 116946.382444
+    [ 76.2 min] beste score tot nu toe: 116946.382444
+    [ 77.2 min] beste score tot nu toe: 116946.382444
+    [ 78.2 min] beste score tot nu toe: 116946.382444
+4554.6s   55.76M  beste = 116928.812121
+    [ 79.2 min] beste score tot nu toe: 116928.812121
+    [ 80.2 min] beste score tot nu toe: 116928.812121
+    [ 81.2 min] beste score tot nu toe: 116928.812121
+    [ 82.2 min] beste score tot nu toe: 116928.812121
+    [ 83.2 min] beste score tot nu toe: 116928.812121
+    [ 84.2 min] beste score tot nu toe: 116928.812121
+    [ 85.2 min] beste score tot nu toe: 116928.812121
+    [ 86.2 min] beste score tot nu toe: 116928.812121
+    [ 87.2 min] beste score tot nu toe: 116928.812121
+    [ 88.2 min] beste score tot nu toe: 116928.812121
+    [ 89.2 min] beste score tot nu toe: 116928.812121
+    [ 90.2 min] beste score tot nu toe: 116928.812121
+    [ 91.2 min] beste score tot nu toe: 116928.812121
+    [ 92.2 min] beste score tot nu toe: 116928.812121
+    [ 93.2 min] beste score tot nu toe: 116928.812121
+    [ 94.2 min] beste score tot nu toe: 116928.812121
+    [ 95.2 min] beste score tot nu toe: 116928.812121
+    [ 96.2 min] beste score tot nu toe: 116928.812121
+    [ 97.2 min] beste score tot nu toe: 116928.812121
+5681.6s   70.18M  beste = 116690.997443
+    [ 98.2 min] beste score tot nu toe: 116690.997443
+    [ 99.2 min] beste score tot nu toe: 116690.997443
+    [100.2 min] beste score tot nu toe: 116690.997443
+5839.5s   71.99M  beste = 116670.538921
+    [101.2 min] beste score tot nu toe: 116670.538921
+    [102.2 min] beste score tot nu toe: 116670.538921
+5970.3s   73.68M  beste = 116620.260147
+    [103.2 min] beste score tot nu toe: 116620.260147
+    [104.2 min] beste score tot nu toe: 116620.260147
+    [105.2 min] beste score tot nu toe: 116620.260147
+    [106.2 min] beste score tot nu toe: 116620.260147
+6220.8s   77.40M  beste = 116534.244729
+6238.7s   77.65M  beste = 116525.035697
+    [107.2 min] beste score tot nu toe: 116525.035697
+    [108.2 min] beste score tot nu toe: 116525.035697
+    [109.3 min] beste score tot nu toe: 116525.035697
+    [110.3 min] beste score tot nu toe: 116525.035697
+    [111.3 min] beste score tot nu toe: 116525.035697
+6540.5s   82.01M  beste = 116521.966020
+    [112.3 min] beste score tot nu toe: 116521.966020
+    [113.3 min] beste score tot nu toe: 116521.966020
+    [114.3 min] beste score tot nu toe: 116521.966020
+    [115.3 min] beste score tot nu toe: 116521.966020
+    [116.3 min] beste score tot nu toe: 116521.966020
+    [117.3 min] beste score tot nu toe: 116521.966020
+    [118.3 min] beste score tot nu toe: 116521.966020
+    [119.3 min] beste score tot nu toe: 116521.966020
+7022.4s   89.08M  beste = 116518.671346
+7032.7s   89.24M  beste = 116512.444106
+    [120.3 min] beste score tot nu toe: 116512.444106
+    [121.3 min] beste score tot nu toe: 116512.444106
+    [122.3 min] beste score tot nu toe: 116512.444106
+7181.5s   91.43M  beste = 116501.696742
+    [123.3 min] beste score tot nu toe: 116501.696742
+    [124.3 min] beste score tot nu toe: 116501.696742
+    [125.3 min] beste score tot nu toe: 116501.696742
+    [126.3 min] beste score tot nu toe: 116501.696742
+    [127.3 min] beste score tot nu toe: 116501.696742
+    [128.3 min] beste score tot nu toe: 116501.696742
+    [129.3 min] beste score tot nu toe: 116501.696742
+    [130.3 min] beste score tot nu toe: 116501.696742
+    [131.3 min] beste score tot nu toe: 116501.696742
+    [132.3 min] beste score tot nu toe: 116501.696742
+7772.7s  100.04M  einde: 1907 iteraties (gericht VND, 39 volledige), beste = 116501.696742
+        zoekfase: 100.00M rekenwerk in 7770 s = 12.9k per s (snelheid van de computer)
+        k gebruikt: k=1: 665x, k=2: 634x, k=3: 608x; hoogste k = 3
+
+Dienst B - Y6_s3
+  KPI                                       start spoor 1     na herstel         na VNS
+  Z (euro / 28 d)                               6,336,384        127,557        116,502
+    lam_N x S  (voorkeur)                          22,682         20,373          5,836
+    lam_N x F  (fairness)                           1,750          1,296          1,239
+    lam_N x pY x Y (cycliciteit)                        0          1,094          4,087
+    lam_P x pP x Neis x P (continuïteit)            2,414          4,220          4,951
+    lam_C x C  (kost)                             109,538        100,573        100,390
+    pT x T  (tekort)                              200,000              0              0
+    contractafwijking                           6,000,000              0              0
+  tekort (shiften, moet 0)                              4              0              0
+  afwijking W_i (moet 0)                               60              0              0
+  overige harde regels (moet 0)                         0              0              0
+  gewerkte 100-shiften                                186            166             63
+    onvermijdbaar                                      41             41             41
+    vermijdbaar                                       145            125             22
+  gem. score per shift (eigen, zonder 100)           4.51           4.58           3.73
+  D_i min (euro/shift)                              30.18          30.18          -8.73
+  D_i max (euro/shift)                             106.02          83.76          31.39
+  D_i standaardafwijking                            19.87          11.97          10.30
+  Y afwijkingen van de modus                            0             53            198
+  Y in % van max                                      0.0            7.4           27.7
+  gewogen paren                                     518.2          442.0          411.2
+  aandeel zonder paar                               0.164          0.287          0.337
+  gelijk aan spoor 1 (% dagen)                      100.0           91.0           54.6
+  loonkost / 28 d                                 109,178        100,213        100,030
+  jaarkost (loon + c_H)                         1,423,999      1,307,454      1,305,065
+  overbezetting type 1 (shiften)                       32             12             12
+  overbezetting type 2                                 64             20             20
+  rekenwerk (M)                                         -              -          100.0
+  iteraties                                             -              -           1907
+  looptijd (s)                                          0              0           7942
+  nurses (personen)                                    34             34             34
+    eigen personeel                                    25             25             25
+      waarvan overgeplaatst                             0              0              0
+    aanwervingen                                        9              9              9
+    aanwervingen (FTE)                               8.50           8.50           8.50
+  ONHAALBAAR: start spoor 1
