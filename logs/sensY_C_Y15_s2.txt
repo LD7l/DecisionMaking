@@ -1,0 +1,36 @@
+Zoeken: gericht VND, k_max = 3, budget 100M rekenwerk, seed 2
+C:\Users\Eigenaar\AppData\Local\Programs\Python\Python313\Lib\site-packages\openpyxl\worksheet\_reader.py:329: UserWarning: Data Validation extension is not supported and will be removed
+  warn(msg)
+Traceback (most recent call last):
+  File "C:\Users\Eigenaar\Desktop\Groepswerk\DecisionMaking\src\spoor2euro.py", line 705, in <module>
+    main()
+    ~~~~^^
+  File "C:\Users\Eigenaar\Desktop\Groepswerk\DecisionMaking\src\spoor2euro.py", line 695, in main
+    run_euro(d, cfg, args.label, SEARCH["seed"], fte, herstel)
+    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Eigenaar\Desktop\Groepswerk\DecisionMaking\src\spoor2euro.py", line 581, in run_euro
+    inst = load_dienst(dept, ez, fte)
+  File "C:\Users\Eigenaar\Desktop\Groepswerk\DecisionMaking\src\spoor2euro.py", line 156, in load_dienst
+    inst = spoor2_z.load_dienst(dept, dummy, fte)
+  File "C:\Users\Eigenaar\Desktop\Groepswerk\DecisionMaking\src\spoor2_z.py", line 244, in load_dienst
+    prefs = read_preferences(_workbook(os.path.join(data_dir, EXCEL_FILE)), dept, days)
+                             ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Eigenaar\Desktop\Groepswerk\DecisionMaking\src\spoor2_z.py", line 176, in _workbook
+    _WB_CACHE[path] = openpyxl.load_workbook(path, data_only=True)
+                      ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Eigenaar\AppData\Local\Programs\Python\Python313\Lib\site-packages\openpyxl\reader\excel.py", line 348, in load_workbook
+    reader.read()
+    ~~~~~~~~~~~^^
+  File "C:\Users\Eigenaar\AppData\Local\Programs\Python\Python313\Lib\site-packages\openpyxl\reader\excel.py", line 303, in read
+    self.read_worksheets()
+    ~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\Eigenaar\AppData\Local\Programs\Python\Python313\Lib\site-packages\openpyxl\reader\excel.py", line 237, in read_worksheets
+    ws_parser.bind_all()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\Eigenaar\AppData\Local\Programs\Python\Python313\Lib\site-packages\openpyxl\worksheet\_reader.py", line 465, in bind_all
+    self.bind_cells()
+    ~~~~~~~~~~~~~~~^^
+  File "C:\Users\Eigenaar\AppData\Local\Programs\Python\Python313\Lib\site-packages\openpyxl\worksheet\_reader.py", line 374, in bind_cells
+    self.ws._cells[(cell['row'], cell['column'])] = c
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+KeyboardInterrupt
