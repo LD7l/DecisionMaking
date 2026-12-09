@@ -10,7 +10,8 @@ herstelfase. Dit script test dat voor één dienst, in twee rondes:
   ronde 2: de grootste haalbare reducties van type 1 en type 2 samen (alleen als beide er zijn).
 
 Bij een reductie van r shiften schrapt het script liefst volledige aanwervingen (FTE 0 =
-niet aanwerven) en raakt het zo weinig mogelijk personen aan.
+niet aanwerven) en raakt het zo weinig mogelijk personen aan. Een aanwerving krijgt nooit
+minder dan 0,5 FTE (geen contracten van 0,25 FTE).
 
 Gebruik (vanuit de projectmap, één dienst per laptop):
     python -u -X utf8 src/run_fte.py --dept C
@@ -42,32 +43,33 @@ KNOWN_MARGIN = {"A": (27, 29), "B": (12, 20), "C": (12, 16), "D": (12, 27)}
 # Plannen (zonder data, testbaar)
 # ---------------------------------------------------------------------------
 
+ALLOWED_FTE = (0.5, 0.75, 1.0)  # contracten die we aanbieden; 0 = niet aanwerven (geen 0,25 FTE)
+
+
+def options(f):
+    """Mogelijke nieuwe FTE's voor een aanwerving van f FTE (lager dan f): 0 of een toegelaten contract."""
+    return [0.0] + [a for a in ALLOWED_FTE if a < f - 1e-9]
+
+
 def allocate(hires, r):
     """hires: [(id, fte)] van één type; r: te schrappen shiften (veelvoud van 5).
-    Geeft {id: nieuwe fte} of None. Liefst hele aanwervingen weg, zo weinig mogelijk personen."""
-    best = None
-    n = len(hires)
-    for mask in range(1 << n):
-        zero = [hires[i] for i in range(n) if mask >> i & 1]
-        s = sum(round(20 * f) for _, f in zero)
-        if s > r:
-            continue
-        rem = r - s
-        rest = [h for i, h in enumerate(hires) if not mask >> i & 1]
-        shave = None
-        if rem:
-            fits = [h for h in rest if round(20 * h[1]) > rem]
-            if not fits:
-                continue
-            shave = max(fits, key=lambda h: (h[1], h[0]))
-        touched = len(zero) + (1 if shave else 0)
-        key = (touched, -s)
-        if best is None or key < best[0]:
-            out = {nid: 0.0 for nid, _ in zero}
-            if shave:
-                out[shave[0]] = shave[1] - rem / 20
-            best = (key, out)
-    return best[1] if best else None
+    Geeft {id: nieuwe fte} of None. Alleen 0 of 0,5 / 0,75 / 1,0 FTE; liefst hele aanwervingen
+    weg en zo weinig mogelijk personen aangeraakt."""
+    # dp[reductie] = (aangeraakt, -shiften via volledig schrappen, toewijzing)
+    dp = {0: (0, 0, {})}
+    for nid, f in hires:
+        new = dict(dp)
+        for red, (tch, zs, asg) in dp.items():
+            for g in options(f):
+                d = round(20 * (f - g))
+                if red + d > r:
+                    continue
+                cand = (tch + 1, zs - (d if g == 0 else 0), {**asg, nid: g})
+                cur = new.get(red + d)
+                if cur is None or cand[:2] < cur[:2]:
+                    new[red + d] = cand
+        dp = new
+    return dp[r][2] if r in dp else None
 
 
 def ladder(hires, margin):
@@ -156,7 +158,7 @@ def main():
         for r in ladder(hires[t], marg[t]):
             a = allocate(hires[t], r)
             if a is not None:
-                plan[t].append((r, a, f"{dept}_T{t}_min{r}"))
+                plan[t].append((r, a, f"{dept}_v2_T{t}_min{r}"))
     jobs = [(tag, fte_arg(a)) for t in (1, 2) for r, a, tag in plan[t]]
     if not jobs:
         print("\n  Geen enkele aanwerving past in de marge: niets te testen, de bezetting blijft.")
@@ -182,7 +184,7 @@ def main():
                         key=lambda c: -(c[0][0] + c[1][0]))
         print(f"\nRonde 2: beide types samen ({len(combos)} combinaties, grootste eerst)")
         for i in range(0, len(combos), args.parallel):
-            batch = [(f"{dept}_T1min{c1[0]}_T2min{c2[0]}", fte_arg(c1[1], c2[1]))
+            batch = [(f"{dept}_v2_T1min{c1[0]}_T2min{c2[0]}", fte_arg(c1[1], c2[1]))
                      for c1, c2 in combos[i:i + args.parallel]]
             res = run_batch(s2e, dept, config, batch, args.parallel)
             hit = [(tag, fte) for tag, fte in batch if res[tag]]
@@ -195,7 +197,7 @@ def main():
         single = [(r, a, t) for t in (1, 2) for r, a in best[t][:1]]
         if single:
             r, a, t = max(single, key=lambda s: s[0])
-            final = (f"{dept}_T{t}_min{r}", fte_arg(a))
+            final = (f"{dept}_v2_T{t}_min{r}", fte_arg(a))
 
     if final is None:
         print("\nGeen enkel scenario haalbaar: de aanwervingen uit spoor 1 blijven zoals ze zijn.")
