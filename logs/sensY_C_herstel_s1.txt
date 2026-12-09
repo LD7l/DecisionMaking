@@ -1,5 +1,5 @@
 Zoeken: gericht VND, k_max = 3, budget 100M rekenwerk, seed 1
-C:\Users\Eigenaar\AppData\Local\Programs\Python\Python313\Lib\site-packages\openpyxl\worksheet\_reader.py:329: UserWarning: Data Validation extension is not supported and will be removed
+C:\Users\32492\Documents\GitHub\.venv\Lib\site-packages\openpyxl\worksheet\_reader.py:329: UserWarning: Data Validation extension is not supported and will be removed
   warn(msg)
 
 === Dienst C: haalbaarheidscheck (max 1800 s) ===
