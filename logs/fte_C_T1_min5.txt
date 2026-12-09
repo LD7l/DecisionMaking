@@ -1,0 +1,9 @@
+Zoeken: gericht VND, k_max = 3, budget 100M rekenwerk, seed 1
+C:\Users\Eigenaar\AppData\Local\Programs\Python\Python313\Lib\site-packages\openpyxl\worksheet\_reader.py:329: UserWarning: Data Validation extension is not supported and will be removed
+  warn(msg)
+
+=== Dienst C: haalbaarheidscheck (max 900 s), scenario NEWC001=0.75 ===
+    [  1.0 min] beste score tot nu toe: 310000.000000
+    [  2.0 min] beste score tot nu toe: 10000.000000
+  herstelfase: 165 s, T = 0, afwijking W_i = 0
+  HAALBAAR
