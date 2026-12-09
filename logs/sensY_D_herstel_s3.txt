@@ -1,0 +1,7 @@
+Zoeken: gericht VND, k_max = 3, budget 100M rekenwerk, seed 3
+C:\Users\Mathisse\AppData\Local\Programs\Python\Python312\Lib\site-packages\openpyxl\worksheet\_reader.py:329: UserWarning: Data Validation extension is not supported and will be removed
+  warn(msg)
+
+=== Dienst D: haalbaarheidscheck (max 1800 s) ===
+  herstelfase: rooster uit herstel_dpt_D_seed3_bf1a2146.txt
+  HAALBAAR
