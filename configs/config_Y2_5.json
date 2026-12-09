@@ -1,0 +1,26 @@
+{
+  "lam_N": 1.0,
+  "lam_P": 1.0,
+  "lam_C": 1.0,
+  "p100": 120.0,
+  "p_scale": 40.0,
+  "prijs_vrije_dag": false,
+  "alpha": 0.43,
+  "p_Y": 8.6,
+  "p_P": 25.0,
+  "pair_w": {
+    "E": 1.0,
+    "L": 1.0,
+    "N": 0.9
+  },
+  "p_T": 50000.0,
+  "w_H4": 100000.0,
+  "c_H": 40.0,
+  "check_every": 1000,
+  "werk": 100,
+  "k_max": 3,
+  "vnd": "gericht",
+  "full_every": 50,
+  "seed": 1,
+  "herstel": 900
+}
