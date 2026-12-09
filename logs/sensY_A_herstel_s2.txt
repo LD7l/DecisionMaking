@@ -1,0 +1,15 @@
+Zoeken: gericht VND, k_max = 3, budget 100M rekenwerk, seed 2
+C:\Users\32492\Documents\GitHub\.venv\Lib\site-packages\openpyxl\worksheet\_reader.py:329: UserWarning: Data Validation extension is not supported and will be removed
+  warn(msg)
+  dienst A: 9 overgeplaatste nurse(s), eigen personeel met hun eigen voorkeuren: 302C015 (overgeplaatst uit C), 302C016 (overgeplaatst uit C), 302C017 (overgeplaatst uit C), 302C022 (overgeplaatst uit C), 302C024 (overgeplaatst uit C), 302C025 (overgeplaatst uit C), 302C026 (overgeplaatst uit C), 302C029 (overgeplaatst uit C), 302D012 (overgeplaatst uit D)
+
+=== Dienst A: haalbaarheidscheck (max 1800 s) ===
+    [  1.0 min] beste score tot nu toe: 890000.000000
+    [  2.0 min] beste score tot nu toe: 750000.000000
+    [  3.0 min] beste score tot nu toe: 600000.000000
+    [  4.1 min] beste score tot nu toe: 460000.000000
+    [  5.1 min] beste score tot nu toe: 310000.000000
+    [  6.1 min] beste score tot nu toe: 170000.000000
+    [  7.1 min] beste score tot nu toe: 40000.000000
+  herstelfase: 445 s, T = 0, afwijking W_i = 0
+  HAALBAAR
