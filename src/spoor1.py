@@ -1,56 +1,3 @@
-#!/usr/bin/env python3
-"""
-CASE E - SPOOR 1: het cyclisch rooster met namen (afdelingen A t/m D)
-====================================================================
-
-IDEE
-  Case D zegt hoeveel lijnen er nodig zijn: voor afdeling A 52 lijnen = 52 FTE.
-  Een lijn is een standaardweek: één shift (Early, Late of Night) op 5 vaste dagen.
-  Dit script vult die lijnen in:
-    1. de eigen verpleegkundigen krijgen elk één lijn (zo goed mogelijk passend bij
-       hun cyclische voorkeur);
-    2. is er van een type meer eigen personeel dan lijnen (in FTE), dan wordt dat overschot
-       ontslagen, zolang het type niet onder zijn lijnen zakt (eerst wie geen eigen lijn kreeg);
-    3. het tekort in FTE (52 - wat het eigen personeel samen werkt) wordt aangeworven.
-  Per type is er dus ofwel een tekort (aanwerven), ofwel een overschot (ontslaan), nooit allebei.
-  Omdat deeltijdsen minder werken dan hun lijn, zijn er meer mensen dan lijnen.
-
-INPUT  (uit de Excel van de groep)
-  - 'Case D NoBreak' (SHEET_CASE_D)     : de lijnen (3 x 9h, 5-2 non-identical), de werkpatronen,
-                                       de starturen van de shiften en de minimale bezetting
-  - 'Department X - Nurse Char.'     : per verpleegkundige: type, tewerkstelling, cyclische voorkeur
-  - 'Department X - Preferences'     : per verpleegkundige: aversie per dag en shift (28 dagen)
-
-PLAATS IN HET PROJECT
-  project/
-    data/Excel_Group11_Case_A_B_C_D.xlsx   <- input (wordt hier gelezen)
-    src/spoor1.py                          <- dit script (naast main.cpp)
-    files/                                 <- output: invoer voor roster.exe
-    results/                               <- output: overzicht-Excels
-  Het script zoekt zelf de projectmap (de map met 'data/' erin), dus het maakt niet uit
-  vanuit welke map je het start.
-
-OUTPUT
-  - map files/ met de 4 invoerbestanden voor de C++-template:
-      Shift_system_dpt_X.txt   shiften (starturen, lengte) en minimale bezetting per shift
-      Cyclic_roster_dpt_X.txt  het cyclisch rooster: per persoon 28 dagen (standaardweek x 4)
-      Personnel_dpt_X.txt      per persoon: nummer, 28 x 5 voorkeurscores, tewerkstelling, type
-      Constraints_dpt_X.txt    roosterregels (min/max diensten, opeenvolgende dagen, ...)
-  - map results/ met:
-      spoor1_overzicht_dpt_X.xlsx              leesbaar overzicht van het resultaat
-      Cyclic_roster_dpt_X_leesbaar.txt         hetzelfde cyclisch rooster, maar met kolomkoppen
-                                               (dagen), rijkoppen (personen) en de bezetting per dag
-  (Het bestand in files/ blijft zonder koppen: roster.exe leest het met fscanf en verwacht
-   exact dat formaat.)
-
-GEBRUIK
-  pip install openpyxl
-  Open src/spoor1.py in VS Code en druk op Run (of in de terminal: python src/spoor1.py).
-  Dan worden alle afdelingen (DEPARTMENTS) doorgerekend.
-  Eén afdeling of een andere Excel: python src/spoor1.py --dept A --excel pad/naar/bestand.xlsx
-  Een ander Case D-tabblad:         python src/spoor1.py --sheet "Case D fix (2)"
-"""
-
 import argparse
 import copy
 import os
@@ -63,44 +10,39 @@ from openpyxl.styles import Font, PatternFill
 # INSTELLINGEN
 # ============================================================================
 
-EXCEL_FILE = "Excel_Group11_Case_A_B_C_D.xlsx"   # bestandsnaam van de Excel in data/
-DEPARTMENTS = "ABCD"                             # afdelingen die doorgerekend worden
-DATA_DIR = "data"                                # map met de Excel
-FILES_DIR = "files"                              # map waar roster.exe zijn input leest
-RESULTS_DIR = "results"                          # map voor de overzicht-Excels
+EXCEL_FILE = "Excel_Group11_Case_A_B_C_D.xlsx"  
+DEPARTMENTS = "ABCD"                             
+DATA_DIR = "data"                                
+FILES_DIR = "files"                              
+RESULTS_DIR = "results"                          
 
-SHEET_CASE_D = "Case D NoBreak"    # tabblad met de lijnen van Case D (vroeger: "Case D fix (2)")
+SHEET_CASE_D = "Case D NoBreak"    
 SCENARIO = "3 x 9h"
 POLICY = "5-2 non-identical"
-WEEKS = 4                    # de standaardweek wordt 4 keer herhaald (28 dagen)
+WEEKS = 4                    
 
-# Strafpunten voor de cyclische voorkeur. Contractbepalingen ("No ...", "Only ...") zijn hard.
-PEN_SHIFT_PREF = 5           # "Preference for X shifts" en de lijn heeft een ander shifttype
-PEN_DAY_OFF = 1              # per dag van de lijn die ze liever vrij heeft
-PEN_DAY_ON = 1               # per gewenste werkdag die niet in de lijn zit
-TYPE1_ON_TYPE2 = False       # mag een type 1 op een type II-lijn? False = nee: elk type alleen op zijn eigen lijnen
-PEN_TYPE1_ON_TYPE2 = 3       # alleen gebruikt als TYPE1_ON_TYPE2 = True: strafpunten voor type 1 op een type II-lijn
 
-HIRE_CONTRACTS = [0.5, 0.75, 1.0]   # contracten voor aanwervingen (zoveel mogelijk voltijds)
-HIRE_PREF = 5                       # voorkeurscore van een aanwerving (zoals de template voorstelt)
+PEN_SHIFT_PREF = 5           
+PEN_DAY_OFF = 1              
+PEN_DAY_ON = 1               
+TYPE1_ON_TYPE2 = False       
+PEN_TYPE1_ON_TYPE2 = 3       
 
-FIRE_SURPLUS = False         # overschot ontslaan (True) of extra op een lijn laten staan (False).
-                             # Standaard False: overschot gaat eerst naar een andere dienst (TRANSFER),
-                             # wat dan nog overblijft, staat extra op een lijn (geen ontslagen).
-TRANSFER = True              # overschot per type eerst overplaatsen naar diensten met een tekort
-TRANSFER_KEEP = 1            # per afgevende dienst en per type: zoveel overplaatsingen MINDER dan mogelijk.
-                             # 1 = de laatst gekozen (slechtst passende) nurse blijft thuis, zodat de dienst
-                             # speling houdt voor de herstelfase van spoor 2. 0 = alles wat kan.
-                             # Ook via de opdrachtregel: --houd 0 / --houd 1
+HIRE_CONTRACTS = [0.5, 0.75, 1.0]   
+HIRE_PREF = 5                      
 
-REQ_WITH_BUFFER = False      # Shift_system-bestand: minimum Case C (False) of eis met buffer (True)
+FIRE_SURPLUS = False         
+TRANSFER = True              
+TRANSFER_KEEP = 1            
 
-CONSTRAINTS = {              # Constraints-bestand; de template vermenigvuldigt min/max_ass met de tewerkstelling
-    "min_ass": 20, "max_ass": 20,              # doel: 20 diensten per 28 dagen voor een voltijdse
-    "min_cons_wrk": 1, "max_cons_wrk": 6,      # opeenvolgende werkdagen
-    "min_cons_shift": 1, "max_cons_shift": 6,  # opeenvolgende dagen met dezelfde shift
-    "min_shift": 0, "max_shift": 28,           # aantal keer dezelfde shift per maand
-    "identical": "N",                          # non-identical weekends
+
+REQ_WITH_BUFFER = False      
+CONSTRAINTS = {              
+    "min_ass": 20, "max_ass": 20,              
+    "min_cons_wrk": 1, "max_cons_wrk": 6,      
+    "min_cons_shift": 1, "max_cons_shift": 6,  
+    "min_shift": 0, "max_shift": 28,           
+    "identical": "N",                          
 }
 
 DAYS_NL = ["Ma", "Di", "Wo", "Do", "Vr", "Za", "Zo"]
@@ -160,7 +102,7 @@ def read_lines(ws, dept):
         shift = ws.cell(r, 5).value
         req[shift] = {"req": round(ws.cell(r, 22).value), "min_type1": round(ws.cell(r, 23).value)}
         for k in range(7):
-            for typ, col in ((1, 6 + k), (2, 13 + k)):      # F..L = type I, M..S = type II
+            for typ, col in ((1, 6 + k), (2, 13 + k)):      
                 lines = round(ws.cell(r, col).value or 0)
                 if lines:
                     comps.append({"shift": shift, "pattern": k, "type": typ, "lines": lines, "members": []})
@@ -194,7 +136,7 @@ def read_monthly_preferences(wb, dept):
 
 
 # ============================================================================
-# STAP 1 - STRAFSCORE: hoe slecht past een verpleegkundige bij een component?
+# STAP 1 - STRAFSCORE
 # ============================================================================
 
 def parse_preference(text):
@@ -268,7 +210,7 @@ def assign_own(nurses, comps, patterns, S=None):
             _, _, nid, i = min(options)
             place(nid, i, "eigen personeel" if free[nid].get("from") is None
                   else f"overgeplaatst uit {free[nid]['from']}")
-    return S          # wie nu nog geen lijn heeft: zie fire (stap 2b) en place_extra (stap 2c)
+    return S          
 
 
 def day_gaps(comps, patterns):
@@ -300,7 +242,7 @@ def place_extra(nurses, comps, patterns, S):
 
 
 # ============================================================================
-# STAP 2b - OVERSCHOT ONTSLAAN  (stap 2c, place_extra, staat bij stap 2)
+# STAP 2b - OVERSCHOT ONTSLAAN  
 # ============================================================================
 
 def fire(nurses, comps):
@@ -314,7 +256,7 @@ def fire(nurses, comps):
     need_1 = sum(c["lines"] for c in comps if c["type"] == 1)
     need_2 = sum(c["lines"] for c in comps if c["type"] == 2)
 
-    def shortage(h1, h2):                        # dezelfde rekenregel als in hire()
+    def shortage(h1, h2):                        
         s1 = max(0.0, need_1 - h1)
         s2 = max(0.0, need_1 + need_2 - h1 - h2 - s1) if TYPE1_ON_TYPE2 else max(0.0, need_2 - h2)
         return s1, s2
@@ -356,17 +298,7 @@ def best_fit(nurse, comps, patterns):
 
 
 def transfer(data, patterns):
-    """Per type: zolang een dienst een overschot heeft en een andere een tekort, gaat er een
-    nurse over. Wie gaat: het koppel (nurse uit een dienst met overschot, dienst met tekort)
-    met de laagste strafscore op de lijnen van de nieuwe dienst ('wie het best past').
-    Voorwaarden: haar tewerkstelling past in het overschot van de oude dienst (die zakt niet
-    onder haar lijnen) en in het tekort van de nieuwe dienst; contractregels zijn hard.
-    Bij gelijke score: hoogste tewerkstelling eerst (zo weinig mogelijk verhuizen), dan het id.
-    De nurse behoudt haar eigen voorkeuren.
 
-    TRANSFER_KEEP: eerst wordt (op een kopie) berekend hoeveel overplaatsingen er per
-    (afgevende dienst, type) mogelijk zijn; daarna worden er per (dienst, type) TRANSFER_KEEP
-    minder uitgevoerd. Wie thuisblijft, is wie het laatst gekozen zou worden (het slechtst past)."""
     if not TRANSFER:
         return [], None
     if TRANSFER_KEEP > 0:
@@ -455,7 +387,6 @@ def hire(nurses, comps, dept, patterns):
                  "pref": parse_preference(""), "new": True, "score": 0, "status": "aanwerving"}
             allowed = [i for i, c in enumerate(comps)
                        if c["type"] == typ or (typ == 1 and c["type"] == 2 and TYPE1_ON_TYPE2)]
-            # meeste gaten per dag eerst; bij gelijk: eigen type, grootste FTE-tekort, een lijn die nog leeg is
             gap = day_gaps(comps, patterns)
             i = max(allowed, key=lambda i: (gain(n, comps[i], gap, patterns), comps[i]["type"] == typ,
                                             comps[i]["lines"] - fte(comps[i]),
@@ -473,7 +404,7 @@ def hire(nurses, comps, dept, patterns):
 def write_template_files(out, dept, roster, comps, patterns, shifts, monthly):
     os.makedirs(out, exist_ok=True)
     length = int(re.search(r"(\d+)h", SCENARIO).group(1))
-    code = {s["name"]: k + 1 for k, s in enumerate(shifts)}     # 0 = vrij, 1..n = shift op startuur
+    code = {s["name"]: k + 1 for k, s in enumerate(shifts)}     
 
     with open(os.path.join(out, f"Shift_system_dpt_{dept}.txt"), "w") as f:
         f.write(f"{len(shifts)}\t{length}\n")
@@ -599,12 +530,12 @@ def load_department(wb, dept):
 def run_department(wb, dept, out_dir, overview_dir, d, patterns, monthly):
     shifts, comps, req, nurses = d["shifts"], d["comps"], d["req"], d["nurses"]
 
-    S = assign_own(nurses, comps, patterns)      # stap 2: iedereen die past, krijgt een vrije lijn
-    fired = fire(nurses, comps)                  # stap 2b: overschot ontslaan
-    assign_own(nurses, comps, patterns, S)       #          vrijgekomen lijnen opnieuw invullen
-    place_extra(nurses, comps, patterns, S)      # stap 2c: wie overblijft, komt extra waar de gaten zitten
+    S = assign_own(nurses, comps, patterns)      
+    fired = fire(nurses, comps)                  
+    assign_own(nurses, comps, patterns, S)       
+    place_extra(nurses, comps, patterns, S)      
     staff = [n for n in nurses if n["status"] != "ontslagen"]
-    hires = hire(staff, comps, dept, patterns)   # stap 3
+    hires = hire(staff, comps, dept, patterns)   
     roster = staff + hires
 
     # controles
@@ -691,7 +622,7 @@ def main():
 
     patterns = read_patterns(wb[SHEET_CASE_D])
     depts_run = args.dept.upper()
-    # overplaatsen kan alleen als alle diensten samen bekeken worden
+
     data = {d: load_department(wb, d) for d in (DEPARTMENTS if TRANSFER else depts_run)}
     monthly = {}
     for d in data:
@@ -721,7 +652,7 @@ def main():
                for d in depts_run}
 
     depts = list(results)
-    w = 2 + max(len(str(v)) for d in depts for _, v in results[d])   # kolombreedte
+    w = 2 + max(len(str(v)) for d in depts for _, v in results[d])   
     print(f"\nSpoor 1 ({SHEET_CASE_D}: {SCENARIO}, {POLICY})\n" + "-" * (58 + w * len(depts)))
     print(f"{'':<58}" + "".join(f"{d:>{w}}" for d in depts))
     for k in range(1, len(results[depts[0]])):
