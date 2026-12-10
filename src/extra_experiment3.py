@@ -1,26 +1,3 @@
-"""
-Experiment 3 - de runs starten (run length bepalen + keuze k_max controleren).
-
-Wat dit script doet:
-  - het start de runs van experiment 3: k_max = 3, seeds 1, 2 en 3, elk met modus
-    payoffS op dienst A en een budget van 100M rekenwerk (3 runs);
-  - het laat er standaard 2 tegelijk lopen (zoals 'twee terminals');
-  - het bewaart de VOLLEDIGE uitvoer van elke run in logs/experiment3/E3_k<k>_seed<s>.log.
-    Uit die logs haalt experiment3_analyse.py daarna het verloop van de score.
-
-Alle andere instellingen (vnd, full_every, gewichten, ...) komen uit config_z.json, net als
-bij E2c. Verander config_z.json dus NIET zolang dit experiment loopt.
-
-Gebruik (in de projectmap, dus de map met src/, data/, results/, files/ en config_z.json):
-    python src/experiment3.py                 # k_max 3, seeds 1-3, 2 tegelijk
-    python src/experiment3.py --parallel 3    # alle 3 tegelijk (laptop met >= 4 kernen)
-    python src/experiment3.py --droog         # toont alleen wat er zou draaien
-    python src/experiment3.py --kmax 3 --seeds 1 2 3 4    # andere k_max'en / seeds
-
-Onderbroken? Start het script gewoon opnieuw: runs met een volledige log (regel 'einde:')
-worden overgeslagen, een onvolledige log wordt hernoemd en die run begint opnieuw.
-"""
-
 import argparse
 import glob
 import os
@@ -31,14 +8,14 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)                        # de projectmap
+ROOT = os.path.dirname(HERE)
 LOG_DIR = os.path.join(ROOT, "logs", "experiment3")
 
-MODUS = "payoffS"           # zelfde modus als E2c
-DEPT = "A"                  # zelfde dienst als E2c
-WERK = 100                  # miljoen eenheden rekenwerk per run
-K_VALUES = (3,)             # standaard; aan te passen met --kmax
-SEEDS = (1, 2, 3)           # standaard; aan te passen met --seeds
+MODUS = "payoffS"
+DEPT = "A"
+WERK = 100
+K_VALUES = (3,)
+SEEDS = (1, 2, 3)
 
 _print_lock = threading.Lock()
 
@@ -49,8 +26,6 @@ def say(text):
 
 
 def all_runs(k_values, seeds):
-    """Per seed alle k_max'en na elkaar. Met 2 tegelijk en 2 k_max'en lopen die van dezelfde
-    seed samen: bij een onderbreking heb je dan altijd volledige paren om te vergelijken."""
     return [(k, s) for s in seeds for k in k_values]
 
 
@@ -59,7 +34,6 @@ def log_path(k, s):
 
 
 def is_complete(path):
-    """Een log is volledig als de VNS haar slotregel 'einde: ... iteraties' schreef."""
     if not os.path.exists(path):
         return False
     with open(path, encoding="utf-8", errors="replace") as f:
@@ -67,15 +41,12 @@ def is_complete(path):
 
 
 def command(k, s):
-    # -u   : uitvoer meteen naar de log schrijven (niet bufferen), zodat je kan meekijken
-    # -X utf8: tekens als 'ï' (continuïteit) geven geen fout bij het wegschrijven op Windows
     return [sys.executable, "-u", "-X", "utf8", os.path.join("src", "part2_objective_function.py"),
             "--modus", MODUS, "--dept", DEPT, "--werk", str(WERK),
             "--kmax", str(k), "--seed", str(s)]
 
 
 def check_project():
-    """Stopt met een duidelijke melding als we niet in de juiste map staan."""
     needed = [os.path.join("src", "part2_objective_function.py"), os.path.join("src", "part2_heuristic.py"),
               "config_z.json", os.path.join("results", f"spoor1_overzicht_dpt_{DEPT}.xlsx")]
     missing = [p for p in needed if not os.path.exists(os.path.join(ROOT, p))]
@@ -85,9 +56,6 @@ def check_project():
 
 
 def check_caches(seeds):
-    """Waarschuwt als het startpunt van een seed niet uit de cache van E2c komt.
-    Dan is de herstelfase of de doelfunctie veranderd en vertrekt deze run van een ander
-    rooster dan E2c (de run zelf werkt wel, maar is niet meer vergelijkbaar met E2c)."""
     for s in seeds:
         for name, what in ((f"herstel_dpt_{DEPT}_seed{s}_*.txt", "herstelfase"),
                            (f"vndstart_dpt_{DEPT}_seed{s}_*.txt", "eerste VND")):
@@ -106,7 +74,7 @@ def run_one(k, s, droog=False):
     if droog:
         say(f"zou draaien: {' '.join(cmd)}  > {os.path.relpath(path, ROOT)}")
         return "droog"
-    if os.path.exists(path):                        # onvolledige log van een vorige poging
+    if os.path.exists(path):
         old = path.replace(".log", f"_onvolledig_{time.strftime('%Y%m%d_%H%M%S')}.log")
         os.rename(path, old)
         say(f"onvolledige log hernoemd naar {os.path.basename(old)}")

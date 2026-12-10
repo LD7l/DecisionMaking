@@ -1,17 +1,3 @@
-"""
-Snelle check (enkele seconden) na spoor 1: heeft elke dienst per type genoeg capaciteit
-voor de eis die spoor 2 gebruikt (tabblad Dekking: eis Case D met buffer, min. type I)?
-
-    marge type 1 = 20 x FTE type 1 - 4 x som over de week (min. type I)
-    marge type 2 = 20 x FTE type 2 - 4 x som over de week (eis Case D - min. type I)
-
-in shiften per 28 dagen. Type 1 en type 2 vervangen elkaar niet (zoals in spoor 2).
-Een marge < 0 is zeker onhaalbaar. Een marge >= 0 is nodig, maar niet voldoende: de
-shiften moeten ook op de juiste dagen vallen. Hoe kleiner de marge, hoe moeilijker de
-herstelfase. De herstelfase van spoor 2 beslist.
-
-Gebruik (vanuit de projectmap):  python src/check_marge.py
-"""
 import os
 
 import openpyxl

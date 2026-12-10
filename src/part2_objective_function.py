@@ -1,73 +1,3 @@
-"""
-Spoor 2 - doelfunctie Z: evaluatie en rapportering voor de VNS uit spoor2.py.
-
-Wat dit bestand toevoegt (de buurten en de zoeklogica van spoor2.py blijven gelijk):
-  - RosterZ: het rooster van spoor2.py, maar met doelfunctie Z en delta-evaluatie per cel;
-  - de payoff-procedure: per criterium (S, F, Y, P, C) één run, met als uitvoer de
-    payoff-tabel en de normalisatieconstanten (ideaal en nadir) per dienst;
-  - scenario's met een andere tewerkstelling voor aanwervingen (--fte) en een snelle
-    haalbaarheidscheck (--modus herstel);
-  - de KPI-rapportering (tabel op het scherm + csv per dienst).
-
-De VNS draait PER DIENST (één afdeling per Instance, geen floats, geen overplaatsingen).
-Nurses liggen vast: eigen personeel + aanwervingen uit spoor 1 (eventueel met een andere
-FTE via --fte); ontslagen nurses doen niet mee.
-
-Criteria (allemaal minimaliseren):
-  S  = som van de voorkeurscores op alle dagen (ook de score voor vrij), alle nurses
-  F  = som over de eigen nurses van d_i^2,
-       d_i = (score op de gewerkte dagen - 100 * u_i) / W_i,
-       u_i = max(0, R_i - (28 - W_i)), R_i = dagen waarop E, L en N alle drie 100 zijn
-  Y  = som over nurses en weekdagen van 4 - (aantal keer de modus voorkomt)   (voorspelbaarheid)
-  P  = 1 - (som O_i) / (som W_i), O_i = dagen t met x[t] = x[t+1] != vrij      (continuïteit)
-  C  = loonkost + c_H * H   (c_H = kost per aanwerving per periode van 28 dagen)
-  T  = per (dag, shift): max(0, min. type 1 - type 1) + max(0, (eis - min. type 1) - type 2)
-       (type 1 en type 2 vervangen elkaar niet; eis = minimum Case C + 25% buffer = eis Case D)
-
-Normalisatie (payoff-tabel): X^ = (X - X_min) / (X_nad - X_min), met X_min = beste en
-X_nad = slechtste waarde van X over de vijf payoff-runs.
-
-Doelfunctie (minimaliseren):
-    Z  = wZ_N * N^ + wZ_P * P^ + wZ_C * C^ + w_T * T
-    N^ = wN_S * S^ + wN_F * F^ + wN_Y * Y^
-Daarnaast blijft de harde regel H4 (exact W_i shiften) zoals in spoor2.py: W_HARD per
-shift verschil. Z is lineair in de ruwe criteria; configure() rekent de coëfficiënten één
-keer uit (inst.coef, inst.const).
-
-Payoff-run voor criterium X (modus payoffX):
-    X / X_ref + eps_payoff * som over de andere criteria K van K / K_ref + harde termen
-    met K_ref = waarde van K in het herstelde rooster, zodat de tiebreakers klein blijven.
-
-Een score 100 is GEEN verlof: werken op een 100-dag mag (leave_threshold = oneindig),
-het is gewoon heel duur via S en F.
-
-Bestanden (in de projectmap):
-  data/Excel_Group11_Case_A_B_C_D.xlsx       voorkeuren (tabbladen 'Department X - Preferences')
-  results/spoor1_overzicht_dpt_X.xlsx        cyclisch rooster ('Cyclisch rooster') en eis ('Dekking')
-  config_z.json                              parameters
-  files/payoff_dpt_X.txt                     normalisatieconstanten (uitvoer van --modus payoff)
-  files/payoff_tabel_dpt_X.csv               payoff-tabel (5 runs x 5 criteria)
-  files/herstel_dpt_X_seedS_<code>.txt       cache van de herstelfase (één per bezetting)
-  files/kpi_dpt_X.csv, files/kpi_totaal.csv  KPI's, één rij per run
-
-Gebruik:
-  python src/spoor2_z.py --modus payoff  --dept A --tijd 600         # payoff-runs (5 per dienst)
-  python src/spoor2_z.py --modus payoffS --dept A --tijd 1800        # één payoff-run (rekentijd testen)
-  python src/spoor2_z.py --modus normaal --dept ABCD --tijd 600      # gewone run
-  python src/spoor2_z.py --modus herstel --dept A --fte NEWA03=0.5   # haalbaarheidscheck scenario
-  python src/spoor2_z.py --modus normaal --dept A --fte NEWA03=0.5 --label A_NEWA03_050
-  gevoeligheid:  --cH 80 | --w_fair 0.3 | --w_kost 0.1 | --w_patient 0.3  (+ --label)
-  totaal van de vier diensten opnieuw opbouwen uit de csv's: --modus totaal --label ...
-  zoeken:  --vnd gericht|volledig  --kmax 5  --full_every 50   (ook als sleutels in config_z.json)
-
-VND na het schudden (--vnd):
-  volledig = alle stappen van alle nurses opnieuw testen;
-  gericht  = alleen stappen waarin een nurse uit het zoekgebied meedoet OF die een dag uit
-             het zoekgebied raken; zoekgebied = de geschudde nurses en dagen, groeit bij elke
-             verbetering. De DP-buurt herplant alleen de nurses uit het zoekgebied. Om de
-             full_every iteraties en op het einde (op het beste rooster) een volledige VND.
-"""
-
 import argparse
 import csv
 import hashlib
@@ -89,9 +19,9 @@ from part2_heuristic import (E, L, N, F, WORK, NS, NAMES, W_HARD, HIRE_PREFIX, S
 DEPT_NAMES = "ABCD"
 SHIFT_OF = {"Early": E, "Late": L, "Night": N}
 LETTER_OF = {"E": E, "L": L, "N": N, "-": F}
-PREF_COLUMN = spoor2.PREF_COLUMN            # per dag 5 kolommen E, D, L, N, F (D niet gebruikt)
-HIRE_PREF = 5                               # aanwerving: score 5 op elke optie, elke dag
-PERIODS_PER_YEAR = 13                       # 13 periodes van 28 dagen = 364 dagen
+PREF_COLUMN = spoor2.PREF_COLUMN
+HIRE_PREF = 5
+PERIODS_PER_YEAR = 13
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
@@ -102,35 +32,30 @@ EXCEL_FILE = "Excel_Group11_Case_A_B_C_D.xlsx"
 CONFIG_FILE = os.path.join(ROOT, "config_z.json")
 
 CRITERIA = ("S", "F", "Y", "P", "C")
-PAYOFF_MODES = {f"payoff{c}": c for c in CRITERIA}         # payoffS, payoffF, ...
+PAYOFF_MODES = {f"payoff{c}": c for c in CRITERIA}
 MODES = tuple(PAYOFF_MODES) + ("normaal", "haalbaar")
 PAYOFF_KEYS = tuple(f"{c}_{k}" for c in CRITERIA for k in ("min", "nad"))
-# Zoekinstellingen (main() vult ze aan uit config_z.json en de opdrachtregel)
 SEARCH = {"vnd": "gericht", "full_every": 50, "k_max": spoor2.VNS_SETTINGS["k_max"]}
 
 CRIT_NAMES = {"S": "voorkeur", "F": "fairness", "Y": "voorspelbaarheid",
               "P": "continuïteit", "C": "kost"}
 
 
-# ---------------------------------------------------------------------------
-# Parameters
-# ---------------------------------------------------------------------------
 @dataclass
 class ZConfig:
-    modus: str = "normaal"                  # payoffS/F/Y/P/C, normaal of haalbaar
-    c_H: float = 40.0                       # kost per aanwerving per periode van 28 dagen (EUR)
-    w_N: tuple = (0.7, 0.2, 0.1)            # gewichten binnen N: S, F, Y
-    w_Z: tuple = (0.6, 0.05, 0.35)          # gewichten in Z: N, P, C
-    w_T: float = 10.0                       # tekortgewicht in Z
-    w_T_payoff: float = W_HARD              # tekortgewicht in de payoff-runs en de herstelfase
-    eps_payoff: float = 0.001               # gewicht van de tiebreakers in de payoff-runs
-    check_every: int = 1000                 # om de zoveel zetten alles volledig herberekenen
-    H: int = 0                              # aantal aanwervingen (personen) in deze dienst
-    payoff: dict = None                     # normalisatieconstanten (PAYOFF_KEYS)
-    ref: dict = None                        # schaal per criterium in de payoff-runs
+    modus: str = "normaal"
+    c_H: float = 40.0
+    w_N: tuple = (0.7, 0.2, 0.1)
+    w_Z: tuple = (0.6, 0.05, 0.35)
+    w_T: float = 10.0
+    w_T_payoff: float = W_HARD
+    eps_payoff: float = 0.001
+    check_every: int = 1000
+    H: int = 0
+    payoff: dict = None
+    ref: dict = None
 
     def weights(self):
-        """Gewicht van elk criterium in Z (vóór normalisatie)."""
         (wS, wF, wY), (wN, wP, wC) = self.w_N, self.w_Z
         return {"S": wN * wS, "F": wN * wF, "Y": wN * wY, "P": wP, "C": wC}
 
@@ -141,8 +66,6 @@ def load_config(path=CONFIG_FILE):
 
 
 def reweight(weights, index, value):
-    """Gewicht 'index' wordt 'value'; de andere gewichten worden proportioneel
-    herschaald zodat de som gelijk blijft (bv. fairness 0,3 binnen N)."""
     total = sum(weights)
     rest = total - weights[index]
     return tuple(value if j == index else w * (total - value) / rest
@@ -150,7 +73,6 @@ def reweight(weights, index, value):
 
 
 def parse_fte(text):
-    """'NEWA03=0.5,NEWA07=0' -> {'NEWA03': 0.5, 'NEWA07': 0.0}"""
     out = {}
     if not text:
         return out
@@ -165,9 +87,6 @@ def parse_fte(text):
     return out
 
 
-# ---------------------------------------------------------------------------
-# Inlezen van één dienst
-# ---------------------------------------------------------------------------
 _WB_CACHE = {}
 
 
@@ -178,8 +97,6 @@ def _workbook(path):
 
 
 def read_preferences(wb, dept, days=28):
-    """Voorkeurscores per nurse: dict id -> pref[d][s] (s = E, L, N, F).
-    Lege of niet-numerieke cellen worden 0, met een waarschuwing (bv. 302A024, dag 7)."""
     ws = wb[f"Department {dept} - Preferences"]
     head = next(r for r in range(1, ws.max_row + 1)
                 if str(ws.cell(r, 2).value or "").strip() == "E")
@@ -204,9 +121,6 @@ def read_preferences(wb, dept, days=28):
 
 
 def read_spoor1(path, days=28):
-    """Cyclisch rooster en eis uit spoor1_overzicht_dpt_X.xlsx.
-    Geeft (nurses, demand): nurses = lijst (id, type 1/2, FTE, status, standaardweek),
-    demand[s] = (eis Case D = minimum Case C + 25% buffer, min. type 1)."""
     wb = _workbook(path)
     ws = wb["Cyclisch rooster"]
     rows = list(ws.iter_rows(values_only=True))
@@ -218,7 +132,7 @@ def read_spoor1(path, days=28):
         if not r[0]:
             continue
         status = str(r[col["Status"]]).strip()
-        if status == "ontslagen":                   # ontslagen nurses doen niet mee
+        if status == "ontslagen":
             continue
         week = [LETTER_OF[str(r[c]).strip()] for c in day_cols]
         nurses.append((str(r[0]).strip(), int(r[col["Type"]]), float(r[col["Tewerkstelling"]]),
@@ -227,9 +141,8 @@ def read_spoor1(path, days=28):
     demand = {}
     for r in list(ws.iter_rows(values_only=True))[1:]:
         if r[0] in SHIFT_OF:
-            val = (int(r[5]), int(r[6]))            # eis Case D (met buffer), min. type I
+            val = (int(r[5]), int(r[6]))
             s = SHIFT_OF[r[0]]
-            # de eis is per shift elke dag gelijk; anders zou de code hieronder fout zijn
             assert demand.get(s, val) == val, f"eis voor {r[0]} verschilt per dag in {path}"
             demand[s] = val
     assert set(demand) == set(WORK), f"tabblad Dekking onvolledig in {path}"
@@ -237,8 +150,6 @@ def read_spoor1(path, days=28):
 
 
 def load_dienst(dept, z, fte=None, data_dir=DATA_DIR, results_dir=RESULTS_DIR, days=28):
-    """Instance voor één dienst. 'z' (ZConfig) wordt aan de instance gehangen als inst.z.
-    fte: dict id -> nieuwe tewerkstelling voor aanwervingen (0 = niet aanwerven)."""
     fte = dict(fte or {})
     nurses, dem = read_spoor1(os.path.join(results_dir, f"spoor1_overzicht_dpt_{dept}.xlsx"), days)
     prefs = read_preferences(_workbook(os.path.join(data_dir, EXCEL_FILE)), dept, days)
@@ -261,7 +172,7 @@ def load_dienst(dept, z, fte=None, data_dir=DATA_DIR, results_dir=RESULTS_DIR, d
                 raise SystemExit(f"--fte: {nid}={new} is hoger dan in spoor 1 ({e})")
             notes.append(f"{nid}={new:g}")
             if new == 0:
-                continue                            # niet aanwerven: doet niet mee
+                continue
             e = new
         if hire:
             p = [[HIRE_PREF] * NS for _ in range(days)]
@@ -272,7 +183,7 @@ def load_dienst(dept, z, fte=None, data_dir=DATA_DIR, results_dir=RESULTS_DIR, d
         W = SHIFTS_FULL_TIME * e
         assert abs(W - round(W)) < 1e-9, f"{nid}: W_i = 20 x {e} is geen geheel getal"
         pref.append(p)
-        typ.append(t - 1)                           # type 1/2 -> 0/1
+        typ.append(t - 1)
         cyclic.append(week * (days // 7))
         target.append(round(W))
         wage.append(_wage_row(t - 1, days))
@@ -283,21 +194,17 @@ def load_dienst(dept, z, fte=None, data_dir=DATA_DIR, results_dir=RESULTS_DIR, d
     inst = Instance(pref=pref, typ=typ, dept=[0] * len(pref), demand=demand, cyclic=cyclic,
                     target=target, wage=wage, ids=ids, employment=emp,
                     prev_last=[q[0] for q in prev], prev_run=[q[1] for q in prev],
-                    leave_threshold=math.inf,       # 100 = liever niet, geen verlof
+                    leave_threshold=math.inf,
                     w_away=0.0, w_over=0.0, w_dev=0.0, w_fair=W_HARD)
     inst.dept_name = dept
     inst.req = {s: dem[s][0] for s in WORK}
     inst.fte_note = ",".join(notes)
-    z.H = sum(inst.hire)                            # alleen aanwervingen die meedoen
+    z.H = sum(inst.hire)
     configure(inst, z)
     return inst
 
 
 def configure(inst, z):
-    """Hangt z aan de instance en rekent de doelfunctie uit als lineaire functie van de
-    ruwe criteria: objective = som coef[X] * X + const + harde termen.
-    De DP-buurt gebruikt de lineaire gewichten van S en C (w_pref, w_wage); F, Y en P kan
-    hij niet exact meenemen (_try_row controleert met de echte doelfunctie)."""
     if z.modus not in MODES:
         raise ValueError(f"onbekende modus {z.modus}")
     inst.z = z
@@ -320,20 +227,7 @@ def configure(inst, z):
     return inst
 
 
-# ---------------------------------------------------------------------------
-# Rooster met doelfunctie Z en delta-evaluatie
-# ---------------------------------------------------------------------------
 class RosterZ(Roster):
-    """Roster uit spoor2.py met doelfunctie Z. Alle buurten, de harde regels en de
-    zoeklogica komen uit Roster; hier verandert alleen de evaluatie.
-
-    Delta-evaluatie: elke zet (uit elke buurt, ook schudden en DP) bestaat uit een reeks
-    aanroepen van _set(i, d, s, k). Per aanroep worden alleen de bijdragen van die ene
-    cel bijgewerkt: S en C (via Roster), Swork_i en d_i (F), y_i,d voor de weekdag d % 7
-    (Y), de paren (d-1, d) en (d, d+1) (O) en het tekort voor (d, oude shift) en
-    (d, nieuwe shift) (T). Omdat de aanroepen na elkaar gebeuren, is de som van de
-    verschillen exact de delta van de hele zet: niets telt dubbel, ook niet als twee
-    gewijzigde dagen op dezelfde weekdag of naast elkaar vallen."""
 
     def _rebuild(self):
         I, z = self.I, self.I.z
@@ -351,23 +245,18 @@ class RosterZ(Roster):
         self.F_tot, self.y, self.Y_tot = full["F"], full["y"], full["Y"]
         self.O, self.O_tot = full["O"], full["O_tot"]
 
-    # --- H8/H9: in spoor 2 met Z doet iedereen mee, ook elke aanwerving ------
     def _used(self, i):
         return True
 
-    # --- T: tekort per (dag, shift), type 1 en type 2 apart --------------------
     def _cell(self, k, d, s):
         s1, s2, _, _ = self._short_over(k, d, s)
         return self.tw * (s1 + s2)
 
-    # --- kleine hulpfuncties ---------------------------------------------------
     def _y_of(self, i, wd):
-        """4 - (aantal keer de modus voorkomt) op weekdag wd."""
         vals = [self.x[i][wd + 7 * w] for w in range(self.I.weeks)]
         return len(vals) - max(vals.count(v) for v in set(vals))
 
     def _o_around(self, i, d):
-        """Aantal O-paren (t, t+1) met t in {d-1, d}: zelfde shift, niet vrij."""
         row, n = self.x[i], 0
         for t in (d - 1, d):
             if 0 <= t and t + 1 < self.I.days and row[t] == row[t + 1] != F:
@@ -377,14 +266,13 @@ class RosterZ(Roster):
     def _d_of(self, i):
         return (self.swork[i] - 100 * self.u[i]) / self.I.target[i]
 
-    # --- één cel wijzigen --------------------------------------------------------
     def _set(self, i, d, s, k):
         old = self.x[i][d]
-        if old == s:                        # alleen een andere afdeling: Z verandert niet
+        if old == s:
             return super()._set(i, d, s, k)
         wd = d % 7
         o0 = self._o_around(i, d)
-        super()._set(i, d, s, k)            # S, C, T, werkdagen, H4
+        super()._set(i, d, s, k)
         p = self.I.pref[i][d]
         self.swork[i] += (p[s] if s != F else 0) - (p[old] if old != F else 0)
         self.w100[i] += ((s != F and p[s] >= 100) - (old != F and p[old] >= 100))
@@ -399,21 +287,17 @@ class RosterZ(Roster):
         self.O[i] += o1 - o0
         self.O_tot += o1 - o0
 
-    # --- de criteria -------------------------------------------------------------
     def crit(self):
-        """De vijf ruwe criteria uit de bijgehouden totalen."""
         return {"S": self.pref_tot, "F": self.F_tot, "Y": self.Y_tot,
                 "P": 1 - self.O_tot / self.sum_W, "C": self.wage_tot + self.C_hire}
 
     def raw(self):
-        """Ruwe criteria + tekort T en afwijking van W_i (H4)."""
         t = self.crit()
         t["T"] = self.staff_tot / self.tw
         t["H4"] = self.fair_tot
         return t
 
     def normalized(self, t=None):
-        """Genormaliseerde criteria en Z (None als er geen payoff-constanten zijn)."""
         z, p = self.I.z, self.I.z.payoff
         if not p:
             return None
@@ -428,20 +312,15 @@ class RosterZ(Roster):
 
     def objective(self):
         c, I = self.I.coef, self.I
-        hard = self.staff_tot + I.w_fair * self.fair_tot     # tw * T (via _cell) + H4
+        hard = self.staff_tot + I.w_fair * self.fair_tot
         return (c["S"] * self.pref_tot + c["F"] * self.F_tot + c["Y"] * self.Y_tot
                 + c["P"] * (1 - self.O_tot / self.sum_W)
                 + c["C"] * (self.wage_tot + self.C_hire) + I.const + hard)
 
-    # --- de snelle ruilfilter van spoor2.py kent Z niet: altijd exact evalueren ------
     def _swap_delta(self, changes):
         return None
 
-    # --- DP: zonder het 'volledig vrij'-plan voor aanwervingen ---------------------
     def dp_step(self):
-        """Zoals Roster.dp_step, maar zonder het plan 'deze aanwerving werkt niet':
-        in spoor 2 met Z werkt elke nurse exact W_i, dus dat plan wordt altijd afgewezen.
-        Gerichte VND: alleen de nurses uit het zoekgebied (de nurse-lijst)."""
         nurses = (list(range(self.I.n)) if self.focus is None else sorted(self.focus[0]))
         random.shuffle(nurses)
         for i in nurses:
@@ -453,7 +332,6 @@ class RosterZ(Roster):
                 return True
         return False
 
-    # --- controle: om de check_every zetten alles volledig herberekenen -----------
     def try_move(self, changes, accept=lambda delta: delta < -1e-9):
         ok = super().try_move(changes, accept)
         self._tick()
@@ -471,7 +349,6 @@ class RosterZ(Roster):
             self.verify()
 
     def full_terms(self):
-        """Alle termen volledig opnieuw uit x, zonder de bijgehouden tellers."""
         I, x = self.I, self.x
         swork, w100, dv, y, O = [], [], [], [], []
         S = C = 0.0
@@ -521,22 +398,14 @@ class RosterZ(Roster):
             assert abs(kept - true) <= tol, \
                 f"delta-evaluatie fout in {name}: bijgehouden {kept}, volledig {true} " \
                 f"(na {self.moves} zetten)"
-        self.F_tot = full["F"]              # afrondingsfouten wegwerken
+        self.F_tot = full["F"]
         self.dv = full["dv"]
 
 
-# ---------------------------------------------------------------------------
-# Herstelfase en VNS per dienst
-# ---------------------------------------------------------------------------
 SPEED_TEST_N = 1000
 
 
 def make_feasible(inst, x, tijd, seed=0):
-    """Herstelfase vóór de VNS: alleen de harde termen (T en de afwijking van W_i)
-    minimaliseren, met dezelfde buurten en hetzelfde schudden. Hier krijgen o.a. de
-    deeltijdsen hun extra vrije dagen (het cyclische rooster van spoor 1 geeft iedereen
-    een 5-2-patroon; case §6.4: die vrije dagen horen pas in het maandrooster).
-    Stopt zodra het rooster haalbaar is of de tijd op is."""
     z = inst.z
     configure(inst, replace(z, modus="haalbaar"))
     random.seed(seed)
@@ -565,12 +434,9 @@ def make_feasible(inst, x, tijd, seed=0):
 
 
 def feasible_start(inst, herstel, seed=0):
-    """Herstelfase met cache: files/herstel_dpt_X_seedS_<code>.txt (één rij per nurse, ELNF).
-    De cache wordt alleen gebruikt als de nurses, hun W_i en het cyclische rooster
-    dezelfde zijn."""
     key = ("|".join(inst.ids) + "#" + ",".join(map(str, inst.target)) + "#"
            + "".join(NAMES[s] for row in inst.cyclic for s in row))
-    tag = hashlib.md5(key.encode()).hexdigest()[:8]         # één bestand per bezetting
+    tag = hashlib.md5(key.encode()).hexdigest()[:8]
     path = os.path.join(FILES_DIR, f"herstel_dpt_{inst.dept_name}_seed{seed}_{tag}.txt")
     if os.path.exists(path):
         with open(path) as f:
@@ -582,7 +448,7 @@ def feasible_start(inst, herstel, seed=0):
                 return x, 0.0
             print(f"  herstelfase: {os.path.basename(path)} is niet haalbaar, opnieuw zoeken")
     x, secs = make_feasible(inst, inst.cyclic, herstel, seed)
-    if _is_feasible(inst, x):                       # alleen een haalbaar rooster bewaren
+    if _is_feasible(inst, x):
         os.makedirs(FILES_DIR, exist_ok=True)
         with open(path, "w") as f:
             f.write(key + "\n" + "\n".join("".join(NAMES[s] for s in row) for row in x) + "\n")
@@ -593,7 +459,6 @@ def feasible_start(inst, herstel, seed=0):
 
 
 def _is_feasible(inst, x):
-    """T = 0, exact W_i en geen andere overtredingen."""
     full = RosterZ(inst, x, None, False, False).full_terms()
     return full["T"] == 0 and full["H4"] == 0 and not check_roster(inst, x)
 
@@ -604,9 +469,6 @@ def budget_text(tijd):
 
 
 def speed_test(inst, x, n=SPEED_TEST_N):
-    """Vaste hoeveelheid rekenwerk (n keer alle termen van rooster x volledig berekenen).
-    Dezelfde dienst en hetzelfde rooster geven altijd hetzelfde werk: de duur is dus een
-    maat voor de snelheid van de computer op dat moment."""
     t0 = time.time()
     for _ in range(n):
         RosterZ(inst, x, None, False, False).full_terms()
@@ -616,9 +478,6 @@ def speed_test(inst, x, n=SPEED_TEST_N):
 
 
 def first_vnd_start(inst, x, seed=0):
-    """Eerste (volledige) VND met cache: files/vndstart_dpt_X_seedS_<code>.txt.
-    De eerste VND hangt alleen af van het startrooster, de doelfunctie en de seed, niet
-    van k_max of de VND-modus: ze wordt per combinatie één keer berekend."""
     key = ("".join(NAMES[s] for row in x for s in row) + "#" + repr(inst.coef) + "#"
            + repr(inst.const) + f"#seed{seed}")
     tag = hashlib.md5(key.encode()).hexdigest()[:8]
@@ -645,10 +504,6 @@ def first_vnd_start(inst, x, seed=0):
 
 
 def run_vns(inst, tijd, seed=0, verbose=True, x=None):
-    """VNS van spoor2.py met RosterZ, vertrekkend van rooster x (het herstelde rooster).
-    De eerste VND komt uit de cache (first_vnd_start); tijd = seconden voor de
-    VNS-iteraties alleen. Met SEARCH["werk"] (miljoen eenheden rekenwerk, --werk) geldt
-    dat budget in plaats van de tijd."""
     settings = {**spoor2.VNS_SETTINGS, "time_limit": tijd, "seed": seed,
                 "vnd_mode": SEARCH["vnd"], "full_every": SEARCH["full_every"],
                 "k_max": SEARCH["k_max"]}
@@ -662,9 +517,6 @@ def run_vns(inst, tijd, seed=0, verbose=True, x=None):
     return r, time.time() - t0
 
 
-# ---------------------------------------------------------------------------
-# Payoff-procedure
-# ---------------------------------------------------------------------------
 def payoff_path(dept):
     return os.path.join(FILES_DIR, f"payoff_dpt_{dept}.txt")
 
@@ -689,8 +541,6 @@ def read_payoff(dept, required=True):
 
 
 def payoff_instance(dept, cfg, herstel, seed=0):
-    """Instance in de basisbezetting (zonder --fte), het herstelde rooster en de schaal
-    per criterium (waarde in het herstelde rooster) voor de payoff-runs."""
     z = make_config(cfg, "haalbaar")
     inst = load_dienst(dept, z)
     x, t_fix = feasible_start(inst, herstel, seed)
@@ -716,15 +566,13 @@ def run_payoff_mode(inst, z, x, ref, modus, tijd, seed, t_fix=0.0):
 
 
 def run_payoff(dept, cfg, tijd, seed=0, herstel=300, modes=None):
-    """Eén run per criterium. Alle modi: schrijft de payoff-tabel
-    (files/payoff_tabel_dpt_X.csv) en de constanten (files/payoff_dpt_X.txt)."""
     modes = modes or list(PAYOFF_MODES)
     inst, z, x, t_fix, ref = payoff_instance(dept, cfg, herstel, seed)
     res = {}
     for j, modus in enumerate(modes):
         res[modus] = run_payoff_mode(inst, z, x, ref, modus, tijd, seed, t_fix if j == 0 else 0.0)
     if len(modes) < len(PAYOFF_MODES):
-        return None                         # één losse run: geen tabel, geen constanten
+        return None
     os.makedirs(FILES_DIR, exist_ok=True)
     with open(os.path.join(FILES_DIR, f"payoff_tabel_dpt_{dept}.csv"), "w", newline="") as f:
         w = csv.writer(f, delimiter=";")
@@ -769,9 +617,6 @@ def print_payoff_table(dept, res, p, modes):
         else f"{p[f'{c}_nad'] - p[f'{c}_min']:>14.1f}" for c in CRITERIA))
 
 
-# ---------------------------------------------------------------------------
-# KPI's
-# ---------------------------------------------------------------------------
 KPI_FIELDS = [
     "label", "dienst", "modus", "fte_aanpassing", "nurses", "eigen", "H_personen", "H_FTE",
     "F", "F_hat", "d_min", "d_max", "d_gem", "d_std",
@@ -792,7 +637,7 @@ def kpi_row(r, label, secs):
     full = r.full_terms()
     own = [i for i in range(I.n) if r.own[i]]
     hires = [i for i in range(I.n) if not r.own[i]]
-    for i in own:                       # d_i >= 0 moet gelden als i exact W_i werkt
+    for i in own:
         if r.work[i] == I.target[i]:
             assert full["dv"][i] >= -1e-9, f"{I.ids[i]}: d_i < 0, fout in R_i, u_i of W_i"
     d = [full["dv"][i] for i in own]
@@ -858,7 +703,7 @@ def write_kpis(dept, row, path=None):
     if os.path.exists(path):
         with open(path, newline="") as f:
             header = f.readline().strip().split(";")
-        if header != KPI_FIELDS:            # oud formaat: niet mengen
+        if header != KPI_FIELDS:
             old = path.replace(".csv", f"_oud_{time.strftime('%Y%m%d_%H%M%S')}.csv")
             os.rename(path, old)
             print(f"  (oude KPI-csv in een ander formaat hernoemd naar {os.path.basename(old)})")
@@ -879,9 +724,6 @@ def _fmt(v):
 
 
 def totals(rows, label):
-    """Totaal van de vier diensten: ruwe termen en kosten opgeteld; genormaliseerde
-    waarden hebben per dienst een andere schaal en worden niet opgeteld. Z_som is de som
-    van de vier Z's: alleen ter informatie, niet om scenario's te vergelijken."""
     tot = {"label": label, "dienst": "+".join(r["dienst"] for r in rows), "modus": rows[0]["modus"],
            "fte_aanpassing": ",".join(r["fte_aanpassing"] for r in rows if r.get("fte_aanpassing"))}
     for k in ("nurses", "eigen", "H_personen", "H_FTE", "F", "Y", "O_paren", "loon_28d",
@@ -898,13 +740,11 @@ def totals(rows, label):
     tot["d_max"] = max(float(r["d_max"]) for r in rows)
     tot["cyc_min"] = min(float(r["cyc_min"]) for r in rows)
     n_all = tot["nurses"]
-    for k in ("cyc_gem", "cyc_aandeel_50"):        # gewogen naar het aantal nurses
+    for k in ("cyc_gem", "cyc_aandeel_50"):
         tot[k] = sum(float(r[k]) * float(r["nurses"]) for r in rows) / n_all
-    # gemiddelden gewogen naar het aantal eigen nurses
     n_own = sum(float(r["eigen"]) for r in rows)
     tot["d_gem"] = sum(float(r["d_gem"]) * float(r["eigen"]) for r in rows) / n_own
     tot["S_eigen_gem"] = sum(float(r["S_eigen_gem"]) * float(r["eigen"]) for r in rows) / n_own
-    # d_std over alle eigen nurses samen (uit gemiddelde en variantie per dienst)
     ex2 = sum((float(r["d_std"]) ** 2 + float(r["d_gem"]) ** 2) * float(r["eigen"])
               for r in rows) / n_own
     tot["d_std"] = math.sqrt(max(0.0, ex2 - tot["d_gem"] ** 2))
@@ -946,7 +786,6 @@ SHOW = [("Z", "Z", ".4f"), ("N_hat", "N^", ".3f"), ("S_hat", "S^", ".3f"), ("F_h
 
 
 def print_table(title, columns):
-    """columns = lijst (kolomkop, kpi-rij)."""
     w = 16
     print(f"\n{title}")
     print(f"  {'KPI':<36}" + "".join(f"{h:>{w}}" for h, _ in columns))
@@ -965,9 +804,6 @@ def print_table(title, columns):
                   f"overige = {row.get('harde_overtredingen')})")
 
 
-# ---------------------------------------------------------------------------
-# Gewone run en haalbaarheidscheck
-# ---------------------------------------------------------------------------
 def make_config(cfg, modus, payoff=None):
     return ZConfig(modus=modus, c_H=cfg["c_H"], w_N=tuple(cfg["w_N"]), w_Z=tuple(cfg["w_Z"]),
                    w_T=cfg["w_T"], w_T_payoff=cfg["w_T_payoff"], eps_payoff=cfg["eps_payoff"],
@@ -979,7 +815,7 @@ def run_normal(dept, cfg, tijd, label, seed=0, fte=None, herstel=300):
     inst = load_dienst(dept, z, fte)
     if inst.fte_note:
         print(f"  scenario: {inst.fte_note}")
-    start = RosterZ(inst, inst.cyclic, floating=False, allow_transfer=False)   # zonder herstel
+    start = RosterZ(inst, inst.cyclic, floating=False, allow_transfer=False)
     start_row = kpi_row(start, f"{label}:start", 0.0)
     write_kpis(dept, start_row)
     x, t_fix = feasible_start(inst, herstel, seed)
@@ -997,7 +833,6 @@ def run_normal(dept, cfg, tijd, label, seed=0, fte=None, herstel=300):
 
 
 def run_herstel(dept, cfg, tijd, label, seed=0, fte=None):
-    """Alleen de herstelfase: is deze bezetting haalbaar (T = 0 en exact W_i)?"""
     payoff = read_payoff(dept, required=False)
     z = make_config(cfg, "normaal" if payoff else "haalbaar", payoff)
     inst = load_dienst(dept, z, fte)

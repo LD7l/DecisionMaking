@@ -1,45 +1,3 @@
-"""
-Spoor 2 - doelfunctie Z in euro (vervangt de payoff-normalisatie van spoor2_z.py).
-
-Alles staat in euro per periode van 28 dagen, per dienst:
-
-    Z = lam_N * (S + F + p_Y * Y)                       nurse-pijler
-      + lam_P * p_P * N_eis * (1 - O_w / som W)         patiënt-pijler (continuïteit)
-      + lam_C * C                                       kost
-      + p_T * T                                         tekort (praktisch hard)
-      + w_H4 * H4                                       afwijking contract (hard)
-
-  S   voorkeur: per gewerkte shift de prijs van de score (100 -> € 120,
-      0..9 -> 40 * (2^((s-5)/4) - 1), dus 9 = € 40, 5 = € 0, 1 = -€ 20, 0 = -€ 23,18).
-      Vrije dagen: prijs 0, tenzij prijs_vrije_dag = true (zie config).
-      Aanwervingen hebben score 5 overal, dus prijs 0: ze tellen niet mee in S.
-  F   fairness (Fehr-Schmidt, paarsgewijs, alleen EIGEN nurses):
-      F = alpha / (N-1) * som_i W_i * som_j max(0, D_i - D_j),  D_i = S_i / W_i
-      S_i = voorkeurprijs van de gewerkte shiften van nurse i (ook onvermijdbare 100's).
-  Y   cycliciteit: per nurse en weekdag 4 - (frequentie van de modus), alle nurses.
-  O_w gewogen paren (zelfde shift op t en t+1): E en L tellen 1, N telt 0,9.
-  C   loonkost (tabel 9.16) + c_H per aanwerving.
-  T   ontbrekende shifts per (dag, shift, type), t.o.v. de eis uit spoor 1 (tab Dekking).
-  H4  verschil tussen gewerkte shiften en 20 x FTE (moet 0 zijn).
-
-Overplaatsingen uit spoor 1: een nurse met status "overgeplaatst uit X" is eigen
-personeel van haar nieuwe dienst (telt mee in S en F) en behoudt haar eigen voorkeuren
-uit het tabblad 'Department X - Preferences' van haar oude dienst. Dit bestand leest
-daarom de voorkeuren van alle diensten, ook met de oude versie van spoor2_z.py.
-
-De buurten, het schudden, de gerichte VND en de herstelfase komen uit spoor2.py en
-spoor2_z.py; dit bestand verandert alleen de evaluatie (RosterEuro) en de rapportering.
-De cache van de herstelfase (files/herstel_dpt_X_seedS_<code>.txt) is dezelfde als in
-spoor2_z.py: de herstelfase hangt niet van de prijzen af.
-
-Gebruik (vanuit de projectmap):
-  python src/spoor2euro.py --dept A --label basis                    # basisrun, 100M werk
-  python src/spoor2euro.py --modus herstel --dept C --fte NEWC001=0.5 --label C_NEWC001_050
-  python src/spoor2euro.py --dept C --fte NEWC001=0.5 --label C_NEWC001_050
-  python src/spoor2euro.py --modus kandidaten --dept C --label basis    # welke --fte proberen?
-  python src/spoor2euro.py --modus vergelijk --dept C --label basis,C_NEWC001_050
-"""
-
 import argparse
 import csv
 import hashlib
@@ -65,27 +23,24 @@ PERIODS_PER_YEAR = 13
 SEARCH = {"vnd": "gericht", "full_every": 50, "k_max": 3, "werk": 100.0, "seed": 1}
 
 
-# ---------------------------------------------------------------------------
-# Parameters
-# ---------------------------------------------------------------------------
 @dataclass
 class EuroConfig:
-    modus: str = "euro"                 # "euro" (gewone run) of "haalbaar" (herstelfase)
-    lam_N: float = 1.0                  # strategische factor nurse-pijler (S, F, Y)
-    lam_P: float = 1.0                  # strategische factor patiënt-pijler (P)
-    lam_C: float = 1.0                  # kost = ijkpunt
-    p100: float = 120.0                 # prijs van een gewerkte 100-shift
-    p_scale: float = 40.0               # p(s) = p_scale * (2^((s-5)/4) - 1)
-    prijs_vrije_dag: bool = False       # ook de F-kolom (voorkeur om vrij te zijn) prijzen
-    alpha: float = 0.43                 # fairness (Nunnari & Pozzi, 2022)
-    p_Y: float = 3.44                   # per afwijking van de modus
-    p_P: float = 25.0                   # per paar
+    modus: str = "euro"
+    lam_N: float = 1.0
+    lam_P: float = 1.0
+    lam_C: float = 1.0
+    p100: float = 120.0
+    p_scale: float = 40.0
+    prijs_vrije_dag: bool = False
+    alpha: float = 0.43
+    p_Y: float = 3.44
+    p_P: float = 25.0
     pair_w: dict = field(default_factory=lambda: {"E": 1.0, "L": 1.0, "N": 0.9})
-    p_T: float = 50000.0                # per ontbrekende shift
-    w_H4: float = 100000.0              # per shift verschil met 20 x FTE (moet > p_T)
-    c_H: float = 40.0                   # per aanwerving per 28 dagen
-    check_every: int = 1000             # om de zoveel zetten alles herberekenen (controle)
-    H: int = 0                          # aantal aanwervingen die meedoen (ingevuld)
+    p_T: float = 50000.0
+    w_H4: float = 100000.0
+    c_H: float = 40.0
+    check_every: int = 1000
+    H: int = 0
 
     def price(self, score):
         if score >= 100:
@@ -120,17 +75,11 @@ def make_config(cfg, modus="euro"):
     return ez
 
 
-# ---------------------------------------------------------------------------
-# Inlezen: hergebruikt spoor2_z.load_dienst en zet de voorkeuren om naar euro
-# ---------------------------------------------------------------------------
 _READ_ONE = getattr(spoor2_z.read_preferences, "_origineel", spoor2_z.read_preferences)
 _PREFS_CACHE = {}
 
 
 def _read_all_preferences(wb, dept, days=28):
-    """Voorkeuren van ALLE diensten, opgezocht op id. Zo vindt een overgeplaatste nurse
-    (bv. 302C015 in dienst A) haar voorkeuren in het tabblad van haar oude dienst.
-    Eén keer per werkmap ingelezen (ook als spoor2_z zelf al alle diensten afloopt)."""
     key = (id(wb), days)
     if key not in _PREFS_CACHE:
         prefs = {}
@@ -141,24 +90,23 @@ def _read_all_preferences(wb, dept, days=28):
 
 
 _read_all_preferences._origineel = _READ_ONE
-spoor2_z.read_preferences = _read_all_preferences       # geldt voor load_dienst hieronder
+spoor2_z.read_preferences = _read_all_preferences
 
 
 def moved_in(dept):
-    """Ids met status 'overgeplaatst uit X' in het spoor 1-overzicht van deze dienst."""
     nurses, _ = spoor2_z.read_spoor1(
         os.path.join(spoor2_z.RESULTS_DIR, f"spoor1_overzicht_dpt_{dept}.xlsx"))
     return {nid: status for nid, _, _, status, _ in nurses if status.startswith("overgeplaatst")}
 
 
 def load_dienst(dept, ez, fte=None):
-    dummy = spoor2_z.ZConfig(modus="haalbaar")          # alleen om spoor2_z te laten inlezen
+    dummy = spoor2_z.ZConfig(modus="haalbaar")
     inst = spoor2_z.load_dienst(dept, dummy, fte)
     inst.moved = moved_in(dept)
     if inst.moved:
         print(f"  dienst {dept}: {len(inst.moved)} overgeplaatste nurse(s), eigen personeel met "
               f"hun eigen voorkeuren: " + ", ".join(f"{k} ({v})" for k, v in sorted(inst.moved.items())))
-    inst.raw = inst.pref                                 # ruwe scores (0..9, 100)
+    inst.raw = inst.pref
     inst.pref = [[[(ez.price(row[s]) if (s != F or ez.prijs_vrije_dag) else 0.0)
                    for s in range(NS)] for row in nurse] for nurse in inst.raw]
     ez.H = sum(inst.hire)
@@ -167,8 +115,6 @@ def load_dienst(dept, ez, fte=None):
 
 
 def configure(inst, ez):
-    """Hangt de config aan de instance en zet de lineaire gewichten voor de DP-buurt
-    (die kent alleen S en C exact; F, Y en P controleert _try_row met objective())."""
     inst.z = ez
     inst.N_eis = inst.days * sum(inst.req.values())
     if ez.modus == "euro":
@@ -180,13 +126,7 @@ def configure(inst, ez):
     return inst
 
 
-# ---------------------------------------------------------------------------
-# Rooster met Z in euro en delta-evaluatie
-# ---------------------------------------------------------------------------
 class RosterEuro(RosterZ):
-    """Evaluatie van Z in euro. Elke zet bestaat uit aanroepen van _set; per aanroep
-    worden alleen de termen van die ene cel bijgewerkt (S, C, T, H4 via Roster;
-    S_i en F, Y op de weekdag, de paren rond de dag hier)."""
 
     def _rebuild(self):
         I, z = self.I, self.I.z
@@ -208,7 +148,6 @@ class RosterEuro(RosterZ):
         self.Fraw, self.y, self.Y_tot = full["Fraw"], full["y"], full["Y"]
         self.O, self.O_tot = full["O"], full["O_tot"]
 
-    # --- paren, gewogen --------------------------------------------------------
     def _o_around(self, i, d):
         row, n, pw = self.x[i], 0.0, self.pw
         for t in (d - 1, d):
@@ -216,9 +155,7 @@ class RosterEuro(RosterZ):
                 n += pw[row[t]]
         return n
 
-    # --- fairness: bijdrage van nurse i als haar D gelijk is aan x ---------------
     def _g(self, i, x):
-        """W_i * som_j max(0, x - D_j) + som_j W_j * max(0, D_j - x), j eigen, j != i."""
         D, W = self.D, self.I.target
         up = down = 0.0
         for j in self.own_idx:
@@ -238,7 +175,7 @@ class RosterEuro(RosterZ):
         I = self.I
         wd = d % 7
         o0 = self._o_around(i, d)
-        Roster._set(self, i, d, s, k)                      # S, C, T, H4, werkdagen
+        Roster._set(self, i, d, s, k)
         p = I.pref[i][d]
         ds = (p[s] if s != F else 0.0) - (p[old] if old != F else 0.0)
         self.swork[i] += ds
@@ -255,14 +192,11 @@ class RosterEuro(RosterZ):
         self.O[i] += o1 - o0
         self.O_tot += o1 - o0
 
-    # --- criteria en doelfunctie -------------------------------------------------
     def crit(self):
-        """Ruwe criteria: S, F, C in euro; Y in afwijkingen; P als aandeel zonder paar."""
         return {"S": self.pref_tot, "F": self.f_scale * self.Fraw, "Y": self.Y_tot,
                 "P": 1 - self.O_tot / self.sum_W, "C": self.wage_tot + self.C_hire}
 
     def parts(self):
-        """Bijdrage van elke term aan Z, in euro per 28 dagen."""
         z, c = self.I.z, self.crit()
         return {"Z_S": z.lam_N * c["S"], "Z_F": z.lam_N * c["F"],
                 "Z_Y": z.lam_N * z.p_Y * c["Y"],
@@ -289,7 +223,6 @@ class RosterEuro(RosterZ):
     def normalized(self, t=None):
         return None
 
-    # --- volledige herberekening (controle) -------------------------------------
     def full_terms(self):
         I, x, pw = self.I, self.x, self.pw
         swork, w100, D, y, O = [], [], [], [], []
@@ -314,10 +247,9 @@ class RosterEuro(RosterZ):
                 if row[d] != F:
                     work[i] += 1
                     cnt[self.a[i][d]][d][row[d]][I.typ[i]] += 1
-        # fairness met sorteren (zoals in de fairness-pdf), alleen eigen nurses
         order = sorted(self.own_idx, key=lambda i: D[i])
         Fraw = lower_sum = lower_cnt = 0.0
-        for i in order:                       # som_i W_i * som_{j: D_j < D_i} (D_i - D_j)
+        for i in order:
             Fraw += I.target[i] * (lower_cnt * D[i] - lower_sum)
             lower_sum += D[i]
             lower_cnt += 1
@@ -343,13 +275,10 @@ class RosterEuro(RosterZ):
             assert abs(kept - true) <= tol * max(1.0, abs(true)), \
                 f"delta-evaluatie fout in {name}: bijgehouden {kept}, volledig {true} " \
                 f"(na {self.moves} zetten)"
-        self.Fraw, self.D = full["Fraw"], full["D"]          # afrondingsfouten wegwerken
+        self.Fraw, self.D = full["Fraw"], full["D"]
         self.O_tot, self.O = full["O_tot"], full["O"]
 
 
-# ---------------------------------------------------------------------------
-# Herstelfase (zelfde cache als spoor2_z.py), eerste VND en VNS
-# ---------------------------------------------------------------------------
 def make_feasible(inst, x, tijd, seed):
     ez = inst.z
     configure(inst, replace(ez, modus="haalbaar"))
@@ -407,8 +336,6 @@ def feasible_start(inst, herstel, seed):
 
 
 def first_vnd_start(inst, x, seed):
-    """Eerste volledige VND, met cache. De sleutel bevat alle prijzen: een andere
-    prijs geeft een nieuwe berekening."""
     key = ("".join(NAMES[s] for row in x for s in row) + "#"
            + json.dumps(asdict(inst.z), sort_keys=True) + f"#seed{seed}")
     tag = hashlib.md5(key.encode()).hexdigest()[:8]
@@ -445,9 +372,6 @@ def run_vns(inst, seed, x):
     return r, time.time() - t0
 
 
-# ---------------------------------------------------------------------------
-# KPI's
-# ---------------------------------------------------------------------------
 KPI_FIELDS = [
     "label", "dienst", "fte_aanpassing", "nurses", "eigen", "overgeplaatst_in", "H_personen", "H_FTE",
     "Z", "Z_S", "Z_F", "Z_Y", "Z_P", "Z_C", "Z_T", "Z_H4",
@@ -514,7 +438,7 @@ def write_kpis(dept, row):
     if os.path.exists(path):
         with open(path, newline="") as f:
             header = f.readline().strip().split(";")
-        if header != KPI_FIELDS:                # bestand is hier al gesloten (nodig op Windows)
+        if header != KPI_FIELDS:
             old = path.replace(".csv", f"_oud_{time.strftime('%Y%m%d_%H%M%S')}.csv")
             os.rename(path, old)
             print(f"  (oude KPI-csv met andere kolommen hernoemd naar {os.path.basename(old)})")
@@ -573,9 +497,6 @@ def print_table(title, columns):
             print(f"  ONHAALBAAR: {h}")
 
 
-# ---------------------------------------------------------------------------
-# Modi
-# ---------------------------------------------------------------------------
 def run_euro(dept, cfg, label, seed, fte, herstel):
     ez = make_config(cfg)
     inst = load_dienst(dept, ez, fte)
@@ -615,7 +536,6 @@ def run_herstel(dept, cfg, label, seed, fte, tijd):
 
 
 def run_kandidaten(dept, cfg, label):
-    """Welke aanwervingen kunnen omlaag? Leest de marge per type uit de run 'label'."""
     row = read_kpis(dept, label)
     if row is None:
         raise SystemExit(f"geen run '{label}' in {kpi_path(dept)}: draai eerst de basisrun")

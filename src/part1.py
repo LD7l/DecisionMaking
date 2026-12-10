@@ -7,7 +7,7 @@ import openpyxl
 from openpyxl.styles import Font, PatternFill
 
 # ============================================================================
-# INSTELLINGEN
+# SETTINGS
 # ============================================================================
 
 EXCEL_FILE = "Excel_Group11_Case_A_B_C_D.xlsx"  
