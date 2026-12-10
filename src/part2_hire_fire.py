@@ -1,27 +1,3 @@
-"""
-Haalbaarheidstest: kunnen aanwervingen uit spoor 1 omlaag nu het rooster flexibel is?
-
-De overbezetting per type (shiften per 28 dagen) staat vast zodra de bezetting vastligt:
-elke nurse werkt exact 20 x FTE. Ze zegt dus hoeveel capaciteit er hoogstens weg kan.
-Of het rooster dan nog rond komt (dekking per dag en shift, contractregels), beslist de
-herstelfase. Dit script test dat voor één dienst, in twee rondes:
-
-  ronde 1: per type een ladder van reducties (5 shiften = 0,25 FTE per stap), parallel;
-  ronde 2: de grootste haalbare reducties van type 1 en type 2 samen (alleen als beide er zijn).
-
-Bij een reductie van r shiften schrapt het script liefst volledige aanwervingen (FTE 0 =
-niet aanwerven) en raakt het zo weinig mogelijk personen aan. Een aanwerving krijgt nooit
-minder dan 0,5 FTE (geen contracten van 0,25 FTE).
-
-Gebruik (vanuit de projectmap, één dienst per laptop):
-    python -u -X utf8 src/run_fte.py --dept C
-    python -u -X utf8 src/run_fte.py --dept A --parallel 4
-    python -u -X utf8 src/run_fte.py --dept A --plan          # alleen tonen wat het zou testen
-
-Labels in files/kpi_euro_dpt_X.csv: <dienst>_T1_min10:herstel enz. Logs: logs/fte_<label>.txt.
-Een scenario dat al in de csv staat, wordt niet opnieuw gedraaid (na een onderbreking start
-je gewoon hetzelfde commando opnieuw).
-"""
 import argparse
 import itertools
 import os
@@ -39,10 +15,6 @@ SHIFTS_PER_STEP = 5            # 0,25 FTE = 5 shiften per 28 dagen
 KNOWN_MARGIN = {"A": (27, 29), "B": (12, 20), "C": (12, 16), "D": (12, 27)}
 
 
-# ---------------------------------------------------------------------------
-# Plannen (zonder data, testbaar)
-# ---------------------------------------------------------------------------
-
 ALLOWED_FTE = (0.5, 0.75, 1.0)  # contracten die we aanbieden; 0 = niet aanwerven (geen 0,25 FTE)
 
 
@@ -52,9 +24,7 @@ def options(f):
 
 
 def allocate(hires, r):
-    """hires: [(id, fte)] van één type; r: te schrappen shiften (veelvoud van 5).
-    Geeft {id: nieuwe fte} of None. Alleen 0 of 0,5 / 0,75 / 1,0 FTE; liefst hele aanwervingen
-    weg en zo weinig mogelijk personen aangeraakt."""
+    """hires: [(id, fte)] van één type; r: te schrappen shiften. Geeft {id: nieuwe fte} of None."""
     # dp[reductie] = (aangeraakt, -shiften via volledig schrappen, toewijzing)
     dp = {0: (0, 0, {})}
     for nid, f in hires:
@@ -85,10 +55,6 @@ def fte_arg(*allocs):
         merged.update(a)
     return ",".join(f"{k}={v:g}" for k, v in sorted(merged.items()))
 
-
-# ---------------------------------------------------------------------------
-# Draaien
-# ---------------------------------------------------------------------------
 
 def load_hires(dept, config):
     sys.path.insert(0, HERE)

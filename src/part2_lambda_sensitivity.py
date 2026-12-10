@@ -1,24 +1,3 @@
-"""
-Gevoeligheidsanalyse op de prijs van cycliciteit: p_Y = lambda_Y x 3,44 euro per afwijking.
-
-Draait spoor2euro.py voor één dienst, voor elke lambda_Y en elke seed, en zet op het einde
-alle resultaten in één tabel (files/sens_Y_dpt_X.csv).
-
-Gebruik (vanuit de projectmap, één dienst per laptop):
-    python -u -X utf8 src/run_sens_Y.py --dept A
-    python -u -X utf8 src/run_sens_Y.py --dept A --basis basis_lam1_houd1   # die run = lambda 1, seed 1
-    python -u -X utf8 src/run_sens_Y.py --dept A --parallel 2               # 2 runs tegelijk
-    python -u -X utf8 src/run_sens_Y.py --dept A --samenvatting             # alleen de tabel
-
-Wat het doet:
-  1. maakt per lambda een config in configs/ (kopie van config_euro.json, alleen p_Y anders);
-  2. draait per seed eerst de herstelfase (één keer, daarna uit de cache voor alle lambda's);
-  3. draait de runs, standaard zoveel tegelijk als de laptop fysieke kernen heeft, in deze volgorde: eerst alle lambda's voor seed 1,
-     dan seed 2, dan seed 3. Moet je stoppen, dan heb je zo al een volledige curve;
-  4. een run die al in files/kpi_euro_dpt_X.csv staat (zelfde label), wordt overgeslagen:
-     na een onderbreking start je gewoon hetzelfde commando opnieuw.
-Labels: Y<lambda>_s<seed>, bv. Y2_5_s1. Logs: logs/sensY_<dienst>_<label>.txt.
-"""
 import argparse
 import csv
 import json
@@ -85,8 +64,7 @@ def py(*args):
 
 
 def herstel_phase(dept, seeds, herstel, parallel):
-    """Per seed één herstelfase, vóór de runs: zo schrijven twee runs nooit tegelijk dezelfde
-    cache. Elke seed heeft zijn eigen cachebestand, dus de seeds lopen wel naast elkaar."""
+    """Per seed één herstelfase vóór de runs, zodat twee runs nooit tegelijk dezelfde cache schrijven."""
     def one(s):
         log = os.path.join(LOG_DIR, f"sensY_{dept}_herstel_s{s}.txt")
         print(f"[{time.strftime('%H:%M')}] herstelfase dienst {dept}, seed {s} ...", flush=True)

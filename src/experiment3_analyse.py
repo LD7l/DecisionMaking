@@ -1,34 +1,3 @@
-"""
-Experiment 3 - analyse: de run length bepalen en de keuze van k_max controleren.
-
-Leest de logs van experiment3.py (logs/experiment3/E3_k<k>_seed<s>.log) en maakt:
-  - op het scherm en in logs/experiment3/E3_samenvatting.txt: tabellen + conclusie;
-  - logs/experiment3/E3_verloop.csv: de score bij elk budget (0..100M, per 1M), per run en
-    gemiddeld per k_max (handig voor een eigen grafiek in Excel);
-  - logs/experiment3/E3_verloop.png: de grafiek (alleen als matplotlib geïnstalleerd is).
-
-Gebruik (in de projectmap):
-    python src/experiment3_analyse.py
-    python src/experiment3_analyse.py --drempel 0.5 --venster 10 --kies 3
-
-Je kan dit ook tussendoor draaien: onvolledige runs worden dan gewoon overgeslagen.
-
-Definities
-  score(b)      beste payoffS-score (S/S_ref + kleine tiebreakers) na b miljoen eenheden
-                rekenwerk. Komt uit de regels 'beste = ...' in de log: de score verandert
-                alleen als de VNS een beter rooster vindt. b = 0 is de start van de VNS
-                (het rooster na de eerste VND, uit de cache).
-  totale winst  score(0) - score(100)
-  winst(b)      score(b) - score(b + venster): wat 'venster' M extra rekenwerk nog oplevert
-  run length    het kleinste budget b vanaf waar winst(b) < drempel % van de totale winst,
-                voor b ÉN voor elk groter budget ('blijvend'). Ter info toont het script ook
-                de eerste b waar het één keer lukt ('eerste keer'): die kan te vroeg vallen
-                als de zoektocht even op een plateau zit en daarna toch nog verbetert.
-                Beslist op de gemiddelde curve over de seeds (zoals de figuur van E2c).
-  vergelijking  zoals de beslisregel van E2c: per seed het verschil met de beste k_max;
-                gelijkwaardig als het gemiddelde verschil <= de standaardafwijking ervan.
-"""
-
 import argparse
 import csv
 import glob
@@ -55,9 +24,6 @@ RE_FEAS = re.compile(r"WAARSCHUWING: payoff\w+ is niet haalbaar")
 RE_NAME = re.compile(r"E3_k(\d+)_seed(\d+)\.log$")
 
 
-# ---------------------------------------------------------------------------
-# Logs inlezen
-# ---------------------------------------------------------------------------
 def read_log(path):
     run = {"path": path, "points": [], "complete": False, "iterations": None,
            "S": None, "final_vnd": None, "k_use": "", "speed": None, "feasible": True}
@@ -118,9 +84,6 @@ def load_runs():
     return runs
 
 
-# ---------------------------------------------------------------------------
-# Rekenwerk
-# ---------------------------------------------------------------------------
 def gain_table(curve, venster):
     """Per budget b: (b, score(b), winst over de volgende 'venster' M, die winst in %)."""
     total = curve[0] - curve[MAX_M]
@@ -145,7 +108,7 @@ def run_length(curve, drempel, venster):
 
 
 def paired(values, ks, label, fmt):
-    """values[k][seed]. Beslisregel E2c, gepaard per seed. Geeft (tekstregels, gelijkwaardig)."""
+    """values[k][seed]. Geeft (tekstregels, gelijkwaardig)."""
     seeds = sorted(set.intersection(*(set(values[k]) for k in ks)))
     if len(seeds) < 2:
         return [f"  {label}: te weinig seeds met alle k_max'en ({len(seeds)})"], None
@@ -167,8 +130,7 @@ def paired(values, ks, label, fmt):
 
 
 def choose(equiv, preferred):
-    """Beslisregel E2c stap 3: de voorkeurs-k_max als die gelijkwaardig is, anders de
-    kleinste gelijkwaardige."""
+    """Voorkeurs-k_max als die gelijkwaardig is, anders de kleinste gelijkwaardige."""
     if equiv is None:
         return None
     if equiv.get(preferred):
@@ -180,9 +142,6 @@ def round_up(b, step=5):
     return int(math.ceil(b / step) * step)
 
 
-# ---------------------------------------------------------------------------
-# Uitvoer
-# ---------------------------------------------------------------------------
 def write_csv(path, runs, avg, ks):
     keys = [key for key in sorted(runs) if "curve" in runs[key]]
     with open(path, "w", newline="", encoding="utf-8") as f:
@@ -266,7 +225,6 @@ def main():
     out = []
     p = out.append
 
-    # --- 1. overzicht per run ------------------------------------------------
     p("EXPERIMENT 3 - run length en controle k_max")
     p(f"Regel: run length = kleinste budget b waarna {args.venster}M extra (blijvend) minder dan "
       f"{args.drempel}% van de totale winst (0M -> {MAX_M}M) oplevert.\n")
@@ -299,7 +257,6 @@ def main():
     avg = {k: [statistics.mean(curves[k][s][b] for s in curves[k]) for b in range(MAX_M + 1)]
            for k in ks}
 
-    # --- 2. verloop van de gemiddelde curve -----------------------------------
     p(f"\n2. Gemiddelde curve per k_max: winst van de volgende {args.venster}M "
       f"(in % van de totale winst)")
     p("  budget " + "".join(f"{'k' + str(k) + ' score':>13}{'k' + str(k) + ' winst%':>12}" for k in ks))
@@ -313,7 +270,6 @@ def main():
     p(f"  (* = onder de drempel van {args.drempel}%; seeds per k_max: "
       + ", ".join(f"k{k}: {len(curves[k])}" for k in ks) + ")")
 
-    # --- 3. run length --------------------------------------------------------
     p("\n3. Run length")
     rl = {}
     for k in ks:
@@ -338,7 +294,6 @@ def main():
             p(f"  k_max = {k}: blijvend vanaf {lasting}M (afgerond: {round_up(lasting)}M); "
               f"eerste keer bij {first}M.  Per seed (blijvend): {'; '.join(per_seed)}")
 
-    # --- 4. houdt de keuze van k_max stand? -----------------------------------
     p(f"\n4. Houdt de keuze stand? (beslisregel E2c, voorrang voor k_max = {args.kies})")
     seeds_all = {k: set(curves[k]) for k in ks}
     chosen = None
@@ -360,7 +315,6 @@ def main():
             if chosen_b != chosen:
                 p(f"  LET OP: op {budget}M kiest de regel k_max = {chosen_b}, op {MAX_M}M "
                   f"k_max = {chosen}. Bespreek dit in de groep.")
-    # --- 5. conclusie ---------------------------------------------------------
     p("\n5. Conclusie")
     pick = chosen if chosen is not None else args.kies
     if pick not in rl:
