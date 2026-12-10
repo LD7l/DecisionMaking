@@ -82,8 +82,8 @@ from dataclasses import dataclass, replace
 
 import openpyxl
 
-import spoor2
-from spoor2 import (E, L, N, F, WORK, NS, NAMES, W_HARD, HIRE_PREFIX, SHIFTS_FULL_TIME,
+import part2_heuristic as spoor2
+from part2_heuristic import (E, L, N, F, WORK, NS, NAMES, W_HARD, HIRE_PREFIX, SHIFTS_FULL_TIME,
                     Instance, Roster, check_roster, prepare_start, vns, _wage_row, _prev_from_cyclic)
 
 DEPT_NAMES = "ABCD"

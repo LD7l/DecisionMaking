@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
-SCRIPT = os.path.join(HERE, "spoor2euro.py")
+SCRIPT = os.path.join(HERE, "part2_objective_function_euro.py")
 LOG_DIR = os.path.join(ROOT, "logs")
 SHIFTS_PER_STEP = 5            # 0,25 FTE = 5 shiften per 28 dagen
 
@@ -58,7 +58,7 @@ def fte_arg(*allocs):
 
 def load_hires(dept, config):
     sys.path.insert(0, HERE)
-    import spoor2euro as s2e
+    import part2_objective_function_euro as s2e
     cfg = s2e.load_config(config)
     inst = s2e.load_dienst(dept, s2e.make_config(cfg))
     hires = {1: [], 2: []}

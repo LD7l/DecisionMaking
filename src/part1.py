@@ -444,7 +444,7 @@ def add_sheet(wb, title, header, rows, first=False):
     ws.freeze_panes = "A2"
 
 
-def write_overview(path, dept, summary, roster, fired, comps, patterns, shifts, req):
+def write_overview(path, _dept, summary, roster, fired, comps, patterns, shifts, req):
     wb = openpyxl.Workbook()
     add_sheet(wb, "Samenvatting", ["", "Waarde"], summary, first=True)
 
@@ -527,7 +527,7 @@ def load_department(wb, dept):
             "nurses": read_nurses(wb, dept)}
 
 
-def run_department(wb, dept, out_dir, overview_dir, d, patterns, monthly):
+def run_department(_wb, dept, out_dir, overview_dir, d, patterns, monthly):
     shifts, comps, req, nurses = d["shifts"], d["comps"], d["req"], d["nurses"]
 
     S = assign_own(nurses, comps, patterns)      

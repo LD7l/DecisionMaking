@@ -69,14 +69,14 @@ def is_complete(path):
 def command(k, s):
     # -u   : uitvoer meteen naar de log schrijven (niet bufferen), zodat je kan meekijken
     # -X utf8: tekens als 'ï' (continuïteit) geven geen fout bij het wegschrijven op Windows
-    return [sys.executable, "-u", "-X", "utf8", os.path.join("src", "spoor2_z.py"),
+    return [sys.executable, "-u", "-X", "utf8", os.path.join("src", "part2_objective_function.py"),
             "--modus", MODUS, "--dept", DEPT, "--werk", str(WERK),
             "--kmax", str(k), "--seed", str(s)]
 
 
 def check_project():
     """Stopt met een duidelijke melding als we niet in de juiste map staan."""
-    needed = [os.path.join("src", "spoor2_z.py"), os.path.join("src", "spoor2.py"),
+    needed = [os.path.join("src", "part2_objective_function.py"), os.path.join("src", "part2_heuristic.py"),
               "config_z.json", os.path.join("results", f"spoor1_overzicht_dpt_{DEPT}.xlsx")]
     missing = [p for p in needed if not os.path.exists(os.path.join(ROOT, p))]
     if missing:

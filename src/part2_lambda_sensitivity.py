@@ -13,7 +13,7 @@ BASE_CONFIG = os.path.join(ROOT, "config_euro.json")
 CONFIG_DIR = os.path.join(ROOT, "configs")
 LOG_DIR = os.path.join(ROOT, "logs")
 FILES_DIR = os.path.join(ROOT, "files")
-SCRIPT = os.path.join(HERE, "spoor2euro.py")
+SCRIPT = os.path.join(HERE, "part2_objective_function_euro.py")
 
 LAMBDAS = [1, 2.5, 6, 0, 15]     # volgorde = prioriteit binnen een seed
 

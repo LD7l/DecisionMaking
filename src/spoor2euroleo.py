@@ -45,10 +45,10 @@ import statistics
 import time
 from dataclasses import dataclass, field, replace, asdict
 
-import spoor2
-import spoor2_z
-from spoor2 import E, L, N, F, WORK, NS, NAMES, W_HARD, Roster, check_roster, prepare_start
-from spoor2_z import RosterZ
+import part2_heuristic as spoor2
+import part2_objective_function as spoor2_z
+from part2_heuristic import E, L, N, F, WORK, NS, NAMES, W_HARD, Roster, check_roster, prepare_start
+from part2_objective_function import RosterZ
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
